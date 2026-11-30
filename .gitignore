@@ -7,6 +7,7 @@ screenshots/
 h2lab/research/h2_table.npz
 paper/manuscript.md
 paper/manuscript_template.md
+paper/supplement_template.md
 paper/*.docx
 paper/results/log*.txt
 paper/results/crossref.json

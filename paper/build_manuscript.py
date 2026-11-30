@@ -325,25 +325,38 @@ md_core = body
 open(os.path.join(HERE, "manuscript.md"), "w", encoding="utf-8").write(md_core)
 print("references:", len(order), "unused:", sorted(set(refs) - set(order)))
 
+# supplementary material: same numbers, its own reference list in order of first citation
+sup = open(os.path.join(HERE, "supplement_template.md"), encoding="utf-8").read()
+for k, v in N.items():
+    sup = sup.replace("<<" + k + ">>", v)
+assert not re.findall(r"<<(\w+)>>", sup), re.findall(r"<<(\w+)>>", sup)
+order_main = order
+order = []
+sup = sup.replace("[A11;A13]", "[@a11;@a13]").replace("[A11]", "[@a11]").replace("[A13]", "[@a13]")
+sup = re.sub(r"\[((?:@[\w-]+;?\s*)+)\]", cite, sup)
+SUP_REFS = [(i + 1, refs[k]) for i, k in enumerate(order)]
+order = order_main
+assert "\u2014" not in sup, "em dash found"
+
 # ==========================================================================================================
 # Word submission file
 # ==========================================================================================================
-def build_docx():
+def build_docx(md_in=None, refs_in=None, out_name="H2 Fast-Fill Lab manuscript.docx", ga=True, title=TITLE):
     from docx import Document
     from docx.shared import Pt, Cm
     from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
-    md = md_core.replace("FIGDIR/", FIG + "/")
+    md = (md_core if md_in is None else md_in).replace("FIGDIR/", FIG + "/")
     md = re.sub(r"\]\((" + re.escape(FIG) + r"/[\w]+)\)", r"](\1.png)", md)
     md = md.replace("{width=3.3in}", "{width=3.4in}")
-    md += "\n\n# References\n\n" + "\n\n".join(f"[{i}] {t}" for i, t in REFS) + "\n"
-    md += ("\n\n# Graphical abstract (optional)\n\n![The two-zone tank model with the 85 °C limit applied to the hotter zone, "
+    md += "\n\n# References\n\n" + "\n\n".join(f"[{i}] {t}" for i, t in (REFS if refs_in is None else refs_in)) + "\n"
+    md += "" if not ga else ("\n\n# Graphical abstract (optional)\n\n![The two-zone tank model with the 85 °C limit applied to the hotter zone, "
            "and the Pareto fronts of fill time and station electricity at 25 °C for the nominal and the robust problem, with the SAE J2601 table fill.]"
            f"({FIG}/graphical_abstract.png){{width=6.5in}}\n")
     src = os.path.join(HERE, "manuscript_docx.md")
     open(src, "w", encoding="utf-8").write(md)
-    out = os.path.join(HERE, "H2 Fast-Fill Lab manuscript.docx")
+    out = os.path.join(HERE, out_name)
     subprocess.run(["pandoc", src, "-o", out, "--from", "markdown+pipe_tables+tex_math_dollars+implicit_figures",
                     "--reference-doc", os.path.join(HERE, "reference.docx")], check=True)
     os.remove(src)
@@ -440,7 +453,7 @@ def build_docx():
         if p.text.startswith("Table ") and p.runs and p.runs[0].bold:
             pf.keep_with_next = True
     d.core_properties.author = "Aarya Chiripal"; d.core_properties.last_modified_by = "Aarya Chiripal"
-    d.core_properties.title = TITLE
+    d.core_properties.title = title
     d.core_properties.comments = ""; d.core_properties.keywords = ""
     d.save(out)
     print("wrote", out)
@@ -646,5 +659,6 @@ def build_pdf():
 if __name__ == "__main__":
     if "--no-docx" not in sys.argv:
         build_docx()
+        build_docx(sup, SUP_REFS, "Supplementary material.docx", ga=False, title="Supplementary material: " + TITLE)
     if "--no-pdf" not in sys.argv:
         build_pdf()
