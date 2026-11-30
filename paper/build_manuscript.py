@@ -268,7 +268,7 @@ N["tab_banks"] = table(["Bank", "Initial pressure, MPa", "Pressure after the fil
                        [(nm, f(x["P0"] / 1e6, 1), f(x["P_end"] / 1e6, 1), f(x["m"], 2), f(100 * x["m"] / ene["ref_m"], 1), f(x["w"] / 3.6e6, 3), f(x["w_class"] / 3.6e6, 3)) for nm, x in zip(("Low", "Medium", "High"), bk)])
 s2 = ref["stop70_2stage"]
 N["tab_recon"] = table(["Step", "Compressor, kWh/kg", "Refrigeration, kWh/kg", "Station, kWh/kg"],
-                       [("Class report: 2 stages, every kilogram compressed to the initial bank pressure, gas-side work", f(cl["e_comp"], 2), f(cl["e_chill"], 2), f(cl["e_comp"] + cl["e_chill"], 2)),
+                       [("Earlier single-zone model (Section 7.3): 2 stages, every kilogram compressed to the initial bank pressure, gas-side work", f(cl["e_comp"], 2), f(cl["e_chill"], 2), f(cl["e_comp"] + cl["e_chill"], 2)),
                         ("Same accounting recomputed with the research model", f(s2["e_comp_class"], 2), f(s2["e_ref_shaft"], 2), f(s2["e_comp_class"] + s2["e_ref_shaft"], 2)),
                         ("Delivery pressure follows the bank during refill", f(s2["e_comp_gas"], 2), f(s2["e_ref_shaft"], 2), f(s2["e_comp_gas"] + s2["e_ref_shaft"], 2)),
                         ("5 stages instead of 2", f(s70["e_comp_gas"], 2), f(s70["e_ref_shaft"], 2), f(s70["e_comp_gas"] + s70["e_ref_shaft"], 2)),
@@ -356,6 +356,16 @@ def build_docx():
         el.get_or_add_tcPr().append(bdr)
     # page: A4, 2.5 cm margins, continuous line numbers
     for s in d.sections:
+        fp = s.footer.paragraphs[0] if s.footer.paragraphs else s.footer.add_paragraph()
+        fp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        fp._p.get_or_add_pPr().append(OxmlElement("w:suppressLineNumbers"))
+        r_ = fp.add_run()
+        for kind, txt_ in (("begin", None), (None, "PAGE"), ("end", None)):
+            if kind:
+                fc = OxmlElement("w:fldChar"); fc.set(qn("w:fldCharType"), kind); r_._r.append(fc)
+            else:
+                it = OxmlElement("w:instrText"); it.set(qn("xml:space"), "preserve"); it.text = txt_; r_._r.append(it)
+        r_.font.size = Pt(11); r_.font.name = "Times New Roman"
         s.page_height, s.page_width = Cm(29.7), Cm(21.0)
         s.left_margin = s.right_margin = s.top_margin = s.bottom_margin = Cm(2.5)
         ln = OxmlElement("w:lnNumType"); ln.set(qn("w:countBy"), "1"); ln.set(qn("w:restart"), "continuous"); ln.set(qn("w:distance"), "340")
@@ -387,11 +397,14 @@ def build_docx():
         n = len(t.rows); ncol = len(t.columns)
         fs = 10 if ncol <= 5 else (9 if ncol <= 9 else 8)
         def wt(j):
-            body_ = [row.cells[j].text for row in list(t.rows)[1:]] or [""]
-            longest_word = max([len(w_) for c in [t.rows[0].cells[j].text] + body_ for w_ in c.split()] or [4])
+            txt = lambda c: "".join(c._tc.itertext())
+            body_ = [txt(row.cells[j]) for row in list(t.rows)[1:]] or [""]
+            longest_word = max([len(w_) for c in [txt(t.rows[0].cells[j])] + body_ for w_ in c.split()] or [4])
             data = max(len(c) for c in body_)
-            hdr = len(t.rows[0].cells[j].text)
-            return max(min(max(data, min(hdr, 14)), 40 if ncol <= 7 else (24 if j == 0 else 12)), 1.6 * longest_word + 3, 6)
+            hdr = len(txt(t.rows[0].cells[j]))
+            w0 = max(min(max(data, min(hdr, 14)), 40 if ncol <= 7 else (24 if j == 0 else 12)), 1.6 * longest_word + 3, 6)
+            # the label column of a wide numeric table gets room for its longest label on one line
+            return w0 * 1.45 if (j == 0 and ncol > 9) else w0
         wts = [wt(j) for j in range(ncol)]
         widths = [int(9070 * w_ / float(sum(wts))) for w_ in wts]
         lay = OxmlElement("w:tblLayout"); lay.set(qn("w:type"), "fixed"); tblPr.append(lay)
@@ -471,10 +484,14 @@ def tex_table(head, rows, caption):
     wide = ncol > 4 or sum(longest) > 70
     env = "table*" if wide else "table"
     size = "\\footnotesize" if ncol <= 8 else "\\scriptsize"
+    # a full-width table with short content has room for one-line headers and unwrapped text cells
+    need = sum(max(len(re.sub(r"\$[^$]*\$", "xx", str(head[j]))), max(len(re.sub(r"\$[^$]*\$", "xx", str(r[j]))) for r in rows))
+               for j in range(ncol))
+    roomy = wide and need <= 118
     spec = []
     wrap_cols = set()
     for j in range(ncol):
-        if j in textish and longest[j] > 22:
+        if j in textish and longest[j] > 22 and not roomy:
             spec.append(">{\\raggedright\\arraybackslash}X")
         elif j in textish:
             spec.append("l")
@@ -484,13 +501,40 @@ def tex_table(head, rows, caption):
             spec.append("r")
             if hl > max(8, 1.6 * dl):
                 wrap_cols.add(j)
+    if roomy:
+        wrap_cols = set()
     use_fill = "X" not in "".join(spec)
+    if wrap_cols:
+        wrap_cols |= {j for j in range(ncol) if spec[j] == "r" and len(re.sub(r"\$[^$]*\$", "xx", str(head[j]))) > 12}
+
+    def split2(hh):
+        toks = re.split(r"(\$[^$]*\$|\s+)", hh)
+        words, cur = [], ""
+        for t_ in toks:
+            if t_ is None or t_ == "":
+                continue
+            if t_.isspace():
+                words.append(cur); cur = ""
+            else:
+                cur += t_
+        words.append(cur)
+        best = None
+        for k in range(1, len(words)):
+            if re.fullmatch(r"[\d.,]+", words[k - 1]):
+                continue                      # keep a number with its unit
+            a_, b_ = " ".join(words[:k]), " ".join(words[k:])
+            score = max(len(re.sub(r"\$[^$]*\$", "xx", a_)), len(re.sub(r"\$[^$]*\$", "xx", b_)))
+            if best is None or score < best[0]:
+                best = (score, a_, b_)
+        return (best[1], best[2]) if best else (hh, None)
+
     def hcell(j, hh):
-        t_ = tex_inline(hh)
         if j in wrap_cols:
-            w_ = max(2.2, min(len(re.sub(r"\$[^$]*\$", "xx", hh)), 20) * (0.5 if ncol <= 6 else 0.34))
-            return "\\parbox[b]{%.1fem}{\\raggedleft %s}" % (w_, t_)
-        return t_
+            a_, b_ = split2(hh)
+            if b_:
+                al = "r" if spec[j] == "r" else "l"
+                return "\\begin{tabular}[b]{@{}%s@{}}%s\\\\ %s\\end{tabular}" % (al, tex_inline(a_), tex_inline(b_))
+        return tex_inline(hh)
     head_tex = " & ".join(hcell(j, hh) for j, hh in enumerate(head))
     lines = [f"\\begin{{{env}}}[!tbp]", "\\centering", size, f"\\caption{{{caption}}}",
              (f"\\begin{{tabular*}}{{\\{'textwidth' if wide else 'columnwidth'}}}{{@{{\\extracolsep{{\\fill}}}}{''.join(spec)}@{{}}}}" if use_fill else

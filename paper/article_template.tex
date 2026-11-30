@@ -78,6 +78,11 @@
 \renewcommand{\textfraction}{0.08}
 \renewcommand{\floatpagefraction}{0.8}
 \renewcommand{\dblfloatpagefraction}{0.8}
+% float pages: stack the floats from the top with the normal float gap, never spread them over the page
+\makeatletter
+\setlength{\@fptop}{0pt}\setlength{\@fpsep}{12pt}\setlength{\@fpbot}{0pt plus 1fil}
+\setlength{\@dblfptop}{0pt}\setlength{\@dblfpsep}{12pt}\setlength{\@dblfpbot}{0pt plus 1fil}
+\makeatother
 \raggedbottom
 
 % ---- running heads ----

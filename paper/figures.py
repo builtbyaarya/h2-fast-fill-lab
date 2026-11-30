@@ -17,7 +17,7 @@ import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import FancyBboxPatch, FancyArrowPatch, Rectangle, Polygon
+from matplotlib.patches import FancyBboxPatch, Rectangle, Polygon
 from matplotlib.lines import Line2D
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -76,67 +76,136 @@ def limit(ax, y=85.0, text="85 °C", x=None, ha="right", va="bottom"):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# schematics
-def _box(ax, x, y, w, h, text, fs=7.5, lw=0.8, style="square,pad=0"):
-    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle=style, fc="white", ec=INK, lw=lw))
-    ax.text(x + w / 2, y + h / 2, text, ha="center", va="center", fontsize=fs, linespacing=1.15)
+# schematics: every drawing is in millimetres at printed size (1 data unit = 1 mm on both axes)
+BOX_LW = 0.8
+HEAD = 2.2          # arrowhead length, mm
+H2_LW = 1.3         # hydrogen lines
 
 
-def _arrow(ax, p, q, color=INK, ls="-", lw=1.0, head=7):
-    ax.add_patch(FancyArrowPatch(p, q, arrowstyle="-|>", mutation_scale=head, color=color, lw=lw, ls=ls,
-                                 shrinkA=0, shrinkB=0, joinstyle="miter", capstyle="butt"))
+def _box(ax, x, y, w, h, text, fs=7.5, lw=BOX_LW):
+    ax.add_patch(Rectangle((x, y), w, h, fc="white", ec=INK, lw=lw, joinstyle="miter", zorder=3))
+    ax.text(x + w / 2, y + h / 2, text, ha="center", va="center", fontsize=fs, linespacing=1.15, zorder=4)
+
+
+def _head(ax, q, u, color=INK, head=HEAD):
+    """Solid triangular arrowhead with its tip exactly on q, pointing along the unit vector u."""
+    q = np.asarray(q, float); u = np.asarray(u, float); u = u / np.hypot(*u)
+    n = np.array([-u[1], u[0]]); base = q - u * head; w = 0.42 * head
+    ax.add_patch(Polygon([q, base + n * w, base - n * w], closed=True, fc=color, ec="none", lw=0, zorder=5))
+
+
+def _path(ax, pts, color=INK, ls="-", lw=1.0, arrow=True, head=HEAD, z=2):
+    """Orthogonal line through pts; with arrow=True a solid head ends on the last point. The shaft stops inside the
+    head, so dashed and dotted arrows keep a solid, sharp head and the tip lands exactly on the target edge."""
+    pts = [np.asarray(p, float) for p in pts]
+    if arrow:
+        u = pts[-1] - pts[-2]; u = u / np.hypot(*u)
+        shaft = pts[:-1] + [pts[-1] - u * head * 0.6]
+    else:
+        shaft = pts
+    xs, ys = zip(*shaft)
+    ax.plot(xs, ys, color=color, lw=lw, ls=ls, solid_joinstyle="miter", solid_capstyle="butt", dash_capstyle="butt", zorder=z)
+    if arrow:
+        _head(ax, pts[-1], u, color, head)
+
+
+def _arrow(ax, p, q, color=INK, ls="-", lw=1.0, head=HEAD):
+    _path(ax, [p, q], color=color, ls=ls, lw=lw, head=head)
+
+
+def _dot(ax, p, color=INK):
+    ax.plot(*p, "o", ms=2.6, mfc=color, mec=color, mew=0, zorder=4)
 
 
 def fig_process():
-    """Process flow diagram: one row for hydrogen, electricity above it, heat below it."""
-    fig = plt.figure(figsize=(TWO, 62 * MM))
-    ax = fig.add_axes([0, 0, 1, 1]); ax.set_xlim(0, 178); ax.set_ylim(0, 62); ax.axis("off")
-    yc = 31
-    H = 12
+    """Process flow diagram: hydrogen along the middle row, electricity in from the grid, heat out to ambient.
+    Every line is horizontal or vertical and every arrow ends on a box edge."""
+    W_, H_ = 178, 64
+    fig = plt.figure(figsize=(W_ * MM, H_ * MM))
+    ax = fig.add_axes([0, 0, 1, 1]); ax.set_xlim(0, W_); ax.set_ylim(0, H_); ax.axis("off")
+    yc, H = 32.0, 12.0
+    el = dict(color=PETROL, ls=(0, (4, 2)), lw=1.0)
+    ht = dict(color=BRICK, ls=(0, (1.2, 1.2)), lw=1.1)
     # station boundary
-    ax.add_patch(Rectangle((24, 6), 112, 50, fill=False, ec=INK, lw=0.7, ls=(0, (4, 2))))
-    ax.text(134.5, 53.4, "station boundary", fontsize=7.5, va="center", ha="right", style="italic")
+    bx0, bx1, by0, by1 = 24, 134, 7, 57
+    ax.add_patch(Rectangle((bx0, by0), bx1 - bx0, by1 - by0, fill=False, ec=INK, lw=0.7, ls=(0, (4, 2)), zorder=1))
+    ax.text(bx1 - 2, by1 - 2.8, "station boundary", fontsize=7.5, va="center", ha="right", style="italic")
+    # boxes
     _box(ax, 2, yc - H / 2, 18, H, "supply\n2 MPa, $T_{amb}$")
     _box(ax, 29, yc - H / 2, 19, H, "compressor\n5 stages")
     banks = (("high 95 MPa\n0.5 m$^3$", yc + 12), ("medium 60 MPa\n1.0 m$^3$", yc), ("low 35 MPa\n1.0 m$^3$", yc - 12))
     for lab, y in banks:
         _box(ax, 56, y - 4.5, 22, 9, lab, fs=7)
-        _arrow(ax, (48, yc), (56, y))
-        _arrow(ax, (78, y), (86, yc))
     _box(ax, 86, yc - H / 2, 20, H, "dispenser valve\nramp control")
     _box(ax, 112, yc - H / 2, 18, H, "precooler\n$T_{pc}(\\xi)$")
-    _box(ax, 112, 9, 18, 9, "refrigeration\ncycle", fs=7)
-    # vehicle tank: capsule with interface
-    tank = FancyBboxPatch((144, yc - 9), 31, 18, boxstyle="round,pad=0,rounding_size=9", fc="white", ec=INK, lw=1.0)
-    ax.add_patch(tank)
-    ax.plot([145, 174], [yc, yc], color=INK, lw=0.6, ls=(0, (3, 2)))
-    ax.text(159.5, yc + 4.3, "upper zone", ha="center", va="center", fontsize=7)
-    ax.text(159.5, yc - 4.3, "lower zone", ha="center", va="center", fontsize=7)
-    ax.text(159.5, yc + 12, "vehicle tank 141 L", ha="center", va="center", fontsize=7.5)
-    # hydrogen path
-    _arrow(ax, (20, yc), (29, yc), lw=1.3)
-    _arrow(ax, (106, yc), (112, yc), lw=1.3)
-    _arrow(ax, (130, yc), (144, yc - 4.3), lw=1.3)
-    ax.text(137, yc + 5.0, "$\\dot m,\\ h_{in}$", ha="center", fontsize=7.5)
-    # electricity (dashed), heat (dotted, brick)
-    _arrow(ax, (38.5, 50), (38.5, yc + H / 2), color=PETROL, ls=(0, (4, 2)))
-    ax.text(36.5, 47, "$\\dot W_c$ electricity", ha="right", va="center", fontsize=7.5, color=PETROL)
-    _arrow(ax, (104, 13.5), (112, 13.5), color=PETROL, ls=(0, (4, 2)))
-    ax.text(103, 13.5, "$\\dot W_r$ electricity", ha="right", va="center", fontsize=7.5, color=PETROL)
-    _arrow(ax, (121, yc - H / 2), (121, 18), color=BRICK, ls=(0, (1.2, 1.2)))
-    ax.text(122.5, 21.5, "$\\dot Q_{pc}$", fontsize=7.5, color=BRICK, va="center")
-    _arrow(ax, (38.5, yc - H / 2), (38.5, 12), color=BRICK, ls=(0, (1.2, 1.2)))
-    ax.text(38.5, 9.6, "intercooler heat", ha="center", fontsize=7, color=BRICK)
-    _arrow(ax, (130, 13.5), (140, 13.5), color=BRICK, ls=(0, (1.2, 1.2)))
-    ax.text(141, 13.5, "condenser heat", va="center", fontsize=7, color=BRICK)
-    _arrow(ax, (159.5, yc - 9), (159.5, yc - 15), color=BRICK, ls=(0, (1.2, 1.2)))
-    ax.text(161, yc - 13.5, "wall heat $\\dot Q_w$", fontsize=7, color=BRICK, va="center")
+    _box(ax, 112, 10, 18, 9, "refrigeration\ncycle", fs=7)
+    _box(ax, 84, 44.5, 24, 9, "controller\nramp PI, banks, $\\xi$", fs=7)
+    # vehicle tank: same box style; lower zone takes the inlet, upper zone above it
+    tx0, tx1, ty0, ty1 = 146, 176, yc - 5, yc + 15
+    _box(ax, tx0, ty0, tx1 - tx0, ty1 - ty0, "")
+    ax.plot([tx0, tx1], [yc + 5, yc + 5], color=INK, lw=0.6, ls=(0, (3, 2)), zorder=4)
+    ax.text((tx0 + tx1) / 2, yc + 10, "upper zone", ha="center", va="center", fontsize=7, zorder=4)
+    ax.text((tx0 + tx1) / 2 + 2, yc, "lower zone", ha="center", va="center", fontsize=7, zorder=4)
+    ax.text((tx0 + tx1) / 2, ty1 + 3.4, "vehicle tank 141 L", ha="center", va="center", fontsize=7.5)
+    # hydrogen path: supply -> compressor -> manifold -> banks -> collector -> dispenser -> precooler -> tank
+    h2 = dict(color=INK, lw=H2_LW)
+    _arrow(ax, (20, yc), (29, yc), **h2)
+    xm, xc = 52.0, 82.0
+    _path(ax, [(48, yc), (xm, yc)], arrow=False, **h2)
+    _path(ax, [(xm, yc - 12), (xm, yc + 12)], arrow=False, **h2)
+    for _, y in banks:
+        _arrow(ax, (xm, y), (56, y), **h2)
+        _path(ax, [(78, y), (xc, y)], arrow=False, **h2)
+    _path(ax, [(xc, yc - 12), (xc, yc + 12)], arrow=False, **h2)
+    _arrow(ax, (xc, yc), (86, yc), **h2)
+    _dot(ax, (xm, yc)); _dot(ax, (xc, yc))
+    _arrow(ax, (106, yc), (112, yc), **h2)
+    _arrow(ax, (130, yc), (tx0, yc), **h2)
+    ax.text((bx1 + tx0) / 2, yc - 1.4, "$\\dot m,\\ h_{in}$", ha="center", va="top", fontsize=7)
+    # control signals: delivery pressure measured after the precooler, commands to the valve, the bank valves and the precooler
+    sg = dict(color=INK, ls=(0, (5, 1.5, 1, 1.5)), lw=0.7)
+    _path(ax, [(132, yc), (132, 49), (108, 49)], head=1.8, **sg)
+    _dot(ax, (132, yc))
+    ax.text(130.6, 41.5, "$P$", fontsize=7, va="center", ha="right")
+    _arrow(ax, (96, 44.5), (96, yc + H / 2), head=1.8, **sg)
+    _path(ax, [(108, 46.5), (116, 46.5), (116, yc + H / 2)], head=1.8, **sg)
+    _path(ax, [(84, 49), (xc, 49), (xc, yc + 12)], head=1.8, **sg)
+    # electricity
+    _arrow(ax, (38.5, 61.5), (38.5, yc + H / 2), **el)
+    ax.text(40.5, 52.5, "$\\dot W_c$ electricity", ha="left", va="center", fontsize=7.5, color=PETROL)
+    _arrow(ax, (116, 1.5), (116, 10), **el)
+    ax.text(117.8, 3.6, "$\\dot W_r$ electricity", ha="left", va="center", fontsize=7.5, color=PETROL)
+    # heat
+    _arrow(ax, (121, yc - H / 2), (121, 19), **ht)
+    ax.text(122.6, 22.5, "$\\dot Q_{pc}$", fontsize=7.5, color=BRICK, va="center")
+    _arrow(ax, (38.5, yc - H / 2), (38.5, 14.5), **ht)
+    ax.text(38.5, 11.6, "intercooler heat", ha="center", va="center", fontsize=7, color=BRICK)
+    _arrow(ax, (130, 14.5), (142, 14.5), **ht)
+    ax.text(143.2, 14.5, "condenser heat", va="center", fontsize=7, color=BRICK)
+    _path(ax, [(166, ty0 + 0.15), (166, ty0 - 6.5)], z=4, **ht)
+    ax.text(164.4, ty0 - 4.0, "wall heat $\\dot Q_w$", ha="right", va="center", fontsize=7, color=BRICK)
     # legend
-    hs = [Line2D([], [], color=INK, lw=1.3), Line2D([], [], color=PETROL, lw=1.0, ls=(0, (4, 2))),
-          Line2D([], [], color=BRICK, lw=1.0, ls=(0, (1.2, 1.2)))]
-    ax.legend(hs, ["hydrogen", "electricity", "heat"], loc="lower left", bbox_to_anchor=(0.003, 0.0), ncol=3,
-              fontsize=7.5, handlelength=2.6)
+    hs = [Line2D([], [], color=INK, lw=H2_LW), Line2D([], [], **el), Line2D([], [], **ht), Line2D([], [], **sg)]
+    ax.legend(hs, ["hydrogen", "electricity", "heat", "control signal"], loc="lower left", bbox_to_anchor=(0.0, 0.0), ncol=4,
+              fontsize=7.5, handlelength=2.6, borderaxespad=0.2)
     out(fig, "fig01_process")
+
+
+def _tank(ax, x0, y0, w, h, lw=2.0, hatch="////"):
+    """Capsule tank: upper half hatched (black lines, no grey, so it prints), interface dashed, outline drawn last so the
+    hatching stops cleanly under it."""
+    rs = h / 2
+    clip = FancyBboxPatch((x0, y0), w, h, boxstyle="round,pad=0,rounding_size=%g" % rs, fc="white", ec="none", lw=0, zorder=1)
+    ax.add_patch(clip)
+    ym = y0 + h / 2
+    up = Rectangle((x0, ym), w, h / 2, fc="none", ec=INK, lw=0, hatch=hatch, zorder=2)
+    ax.add_patch(up); up.set_clip_path(clip)
+    ax.plot([x0, x0 + w], [ym, ym], color=INK, lw=0.8, ls=(0, (4, 2)), zorder=3, solid_capstyle="butt")
+    ax.add_patch(FancyBboxPatch((x0, y0), w, h, boxstyle="round,pad=0,rounding_size=%g" % rs, fc="none", ec=INK, lw=lw, zorder=6))
+    return ym
+
+
+WHITE = dict(fc="white", ec="none", pad=1.4)
 
 
 def fig_twozone():
@@ -144,48 +213,102 @@ def fig_twozone():
     fig = plt.figure(figsize=(TWO, 58 * MM))
     ax = fig.add_axes([0, 0, 1, 1]); ax.set_xlim(0, 178); ax.set_ylim(0, 58); ax.axis("off")
     x0, y0, w, h = 24, 10, 96, 36
-    shell = FancyBboxPatch((x0, y0), w, h, boxstyle="round,pad=0,rounding_size=18", fc="white", ec=INK, lw=2.2)
-    ax.add_patch(shell)
-    ym = y0 + h / 2
-    # upper zone hatched lightly with diagonal lines (prints in black and white)
-    up = Rectangle((x0, ym), w, h / 2, fc="none", ec=INK, lw=0, hatch="////", alpha=0.6)
-    ax.add_patch(up); up.set_clip_path(shell)
-    ax.plot([x0 + 1.5, x0 + w - 1.5], [ym, ym], color=INK, lw=0.8, ls=(0, (4, 2)))
+    ym = _tank(ax, x0, y0, w, h, lw=2.0)
     ax.text(x0 + w / 2 + 6, ym + 10.5, "upper zone   $m_u,\\ U_u,\\ T_u,\\ V_u=\\phi V$", ha="center", va="center", fontsize=8,
-            bbox=dict(fc="white", ec="none", pad=1.2))
-    ax.text(x0 + w / 2 + 6, ym - 11.5, "lower zone   $m_l,\\ U_l,\\ T_l,\\ V_l=(1-\\phi)V$", ha="center", va="center", fontsize=8)
-    ax.text(x0 + w / 2 - 14, y0 + h + 9.5, "one pressure:  $P(\\rho_u,u_u)=P(\\rho_l,u_l)$", ha="center", va="center", fontsize=8)
+            bbox=WHITE, zorder=7)
+    ax.text(x0 + w / 2 + 6, ym - 11.5, "lower zone   $m_l,\\ U_l,\\ T_l,\\ V_l=(1-\\phi)V$", ha="center", va="center", fontsize=8, zorder=7)
+    ax.text(x0 + w / 2, y0 + h + 9.5, "one pressure:  $P(\\rho_u,u_u)=P(\\rho_l,u_l)$", ha="center", va="center", fontsize=8)
     # inlet jet on the axis, into the lower zone
-    _arrow(ax, (2, ym - 3.5), (x0 + 12, ym - 3.5), lw=1.6, head=9)
-    ax.text(2, ym - 7.5, "$(1-\\chi)\\,\\dot m,\\ h_{in}$", fontsize=8, va="center")
-    ax.plot([x0 + 12, x0 + 34], [ym - 3.5, ym - 1.0], color=MID, lw=0.6)
-    ax.plot([x0 + 12, x0 + 34], [ym - 3.5, ym - 6.0], color=MID, lw=0.6)
-    ax.text(x0 + 35, ym - 3.6, "jet entrains $\\dot m_e$", fontsize=7.5, va="center", color=MID)
-    # exchanges across the interface
-    xa = x0 + 64
-    _arrow(ax, (xa, ym - 5), (xa, ym + 5), color=PETROL)
-    _arrow(ax, (xa + 3, ym + 5), (xa + 3, ym - 5), color=PETROL)
-    ax.text(xa - 1.2, ym + 2.8, "$\\dot m_x$", fontsize=8, color=PETROL, ha="right", va="center",
-            bbox=dict(fc="white", ec="none", pad=0.6))
-    _arrow(ax, (xa + 14, ym - 5), (xa + 14, ym + 5), color=INK)
-    ax.text(xa + 15.5, ym + 2.8, "$\\dot m_{lu}$", fontsize=8, va="center", bbox=dict(fc="white", ec="none", pad=0.6))
-    # wall heat
-    _arrow(ax, (x0 + 44, y0 + h + 1.2), (x0 + 44, y0 + h + 6.5), color=BRICK, lw=1.0, head=6)
-    ax.text(x0 + 46, y0 + h + 4.0, "$\\dot Q_u$", fontsize=8, color=BRICK, va="center")
-    _arrow(ax, (x0 + 44, y0 - 1.2), (x0 + 44, y0 - 6.5), color=BRICK, lw=1.0, head=6)
-    ax.text(x0 + 46, y0 - 4.0, "$\\dot Q_l$", fontsize=8, color=BRICK, va="center")
-    # wall section
-    wx, wy, wh = 136, 12, 32
-    ax.add_patch(Rectangle((wx, wy), 6, wh, fc="none", ec=INK, lw=0.7, hatch="....", alpha=1))
-    ax.add_patch(Rectangle((wx + 6, wy), 22, wh, fc="none", ec=INK, lw=0.7, hatch="\\\\\\\\"))
-    for x in (wx + 1.2, wx + 3.0, wx + 4.8, wx + 7.4, wx + 10.6, wx + 14.6, wx + 19.6, wx + 25.4):
-        ax.plot(x, wy + wh / 2, "o", ms=2.6, mfc="white", mec=INK, mew=0.6)
-    ax.text(wx + 3, wy + wh + 3, "liner", ha="center", fontsize=7.5)
-    ax.text(wx + 17, wy + wh + 3, "composite", ha="center", fontsize=7.5)
-    ax.text(wx - 2.5, wy + wh / 2, "gas", ha="right", va="center", fontsize=7.5)
-    ax.text(wx + 30.5, wy + wh / 2, "air", ha="left", va="center", fontsize=7.5)
-    ax.text(wx + 14, wy - 4.5, "finite volumes, graded to the gas side", ha="center", fontsize=7)
+    yj = ym - 4.0
+    _arrow(ax, (2, yj), (x0 + 12, yj), lw=1.5, head=2.6)
+    ax.text(2, yj - 4.2, "$(1-\\chi)\\,\\dot m,\\ h_{in}$", fontsize=8, va="center")
+    ax.plot([x0 + 12.5, x0 + 32], [yj, yj + 2.4], color=MID, lw=0.6, zorder=4)
+    ax.plot([x0 + 12.5, x0 + 32], [yj, yj - 2.4], color=MID, lw=0.6, zorder=4)
+    ax.text(x0 + 34, yj, "jet entrains $\\dot m_e$", fontsize=7.5, va="center", color=MID, zorder=7)
+    # exchanges across the interface: arrows start and end 6 mm either side of it
+    xa = x0 + 66
+    _arrow(ax, (xa, ym - 6), (xa, ym + 6), color=PETROL)
+    _arrow(ax, (xa + 3.5, ym + 6), (xa + 3.5, ym - 6), color=PETROL)
+    ax.text(xa - 2.2, ym + 3.6, "$\\dot m_x$", fontsize=8, color=PETROL, ha="right", va="center", bbox=dict(fc="white", ec="none", pad=0.8), zorder=7)
+    _arrow(ax, (xa + 15, ym - 6), (xa + 15, ym + 6), color=INK)
+    ax.text(xa + 17.2, ym + 3.6, "$\\dot m_{lu}$", fontsize=8, va="center", bbox=dict(fc="white", ec="none", pad=0.8), zorder=7)
+    # wall heat, from the outer surface outwards
+    xq = x0 + 44
+    _arrow(ax, (xq, y0 + h), (xq, y0 + h + 6.5), color=BRICK, lw=1.0)
+    ax.text(xq + 2, y0 + h + 3.8, "$\\dot Q_u$", fontsize=8, color=BRICK, va="center")
+    _arrow(ax, (xq, y0), (xq, y0 - 6.5), color=BRICK, lw=1.0)
+    ax.text(xq + 2, y0 - 3.8, "$\\dot Q_l$", fontsize=8, color=BRICK, va="center")
+    # wall section (not to scale): liner and composite, nodes on the centre line, spacing graded to the gas side
+    wx, wy, wh, wl, wc = 132, 12, 32, 12, 22
+    yn = wy + wh / 2
+    ax.add_patch(Rectangle((wx, wy), wl, wh, fc="white", ec=INK, lw=0.7, hatch="....", zorder=2))
+    ax.add_patch(Rectangle((wx + wl, wy), wc, wh, fc="white", ec=INK, lw=0.7, hatch="\\\\\\", zorder=2))
+    nodes = [wx + 2.2, wx + 5.8, wx + 9.6, wx + wl + 2.6, wx + wl + 6.2, wx + wl + 10.4, wx + wl + 15.2, wx + wl + 19.8]
+    ax.plot([wx, wx + wl + wc], [yn, yn], color=INK, lw=0.5, zorder=4)
+    for x in nodes:
+        ax.plot(x, yn, "o", ms=3.4, mfc="white", mec=INK, mew=0.7, zorder=5)
+    ax.text(wx + wl / 2, wy + wh + 3, "liner", ha="center", fontsize=7.5)
+    ax.text(wx + wl + wc / 2, wy + wh + 3, "composite", ha="center", fontsize=7.5)
+    ax.text(wx - 2.5, yn, "gas", ha="right", va="center", fontsize=7.5)
+    ax.text(wx + wl + wc + 2.5, yn, "air", ha="left", va="center", fontsize=7.5)
+    ax.text(wx + (wl + wc) / 2, wy - 4.5, "finite volumes, graded to the gas side", ha="center", fontsize=7)
     out(fig, "fig02_twozone")
+
+
+# ---------------------------------------------------------------------------------------------------------
+# contour labels: each label goes to the point of its line that is farthest from every other line, marker,
+# legend and label, so no label touches data or another label
+def _lines_px(ax, cs):
+    res = []
+    for lev, p in zip(cs.levels, cs.get_paths()):
+        for poly in p.to_polygons(closed_only=False):
+            if len(poly) > 1:
+                px = ax.transData.transform(poly)
+                seg = np.hypot(*np.diff(px, axis=0).T); s = np.r_[0, np.cumsum(seg)]
+                if s[-1] < 2:
+                    continue
+                t = np.arange(0, s[-1], 1.5)
+                res.append((lev, np.c_[np.interp(t, s, px[:, 0]), np.interp(t, s, px[:, 1])]))
+    return res
+
+
+def place_labels(ax, labelled, obstacles=(), avoid=(), boxes=(), fs=6.5):
+    from scipy.spatial import cKDTree
+    fig = ax.figure; fig.canvas.draw()
+    bb = ax.get_window_extent()
+    sets = [cs for cs, _ in labelled] + list(obstacles)
+    lines = [(k, lev, r) for k, cs in enumerate(sets) for lev, r in _lines_px(ax, cs)]
+    av = [ax.transData.transform(p) for p in avoid]
+    rects = [b.get_window_extent() for b in boxes]
+    placed = []
+    scale = fig.dpi / 72.0
+    for k, (cs, fmt) in enumerate(labelled):
+        pts = []
+        for lev in cs.levels:
+            best = None
+            for i, (kk, l, r) in enumerate(lines):
+                if kk != k or l != lev or len(r) < 30:
+                    continue
+                others = [rr for j, (_, _, rr) in enumerate(lines) if j != i]
+                d = cKDTree(np.vstack(others)).query(r)[0] if others else np.full(len(r), 99.0)
+                half = 0.5 * fs * scale * (len(fmt % lev) * 0.55 + 0.6)
+                d = d - 0.6 * fs * scale
+                edge = np.minimum.reduce([r[:, 0] - bb.x0, bb.x1 - r[:, 0], r[:, 1] - bb.y0, bb.y1 - r[:, 1]]) - half
+                d = np.minimum(d, edge)
+                for p in av + placed:
+                    d = np.minimum(d, np.hypot(*(r - p).T) - half - 6 * scale)
+                for R in rects:
+                    dx = np.maximum.reduce([R.x0 - r[:, 0], np.zeros(len(r)), r[:, 0] - R.x1])
+                    dy = np.maximum.reduce([R.y0 - r[:, 1], np.zeros(len(r)), r[:, 1] - R.y1])
+                    d = np.minimum(d, np.hypot(dx, dy) - half)
+                n = len(r); d[:10] = -1e9; d[n - 10:] = -1e9
+                j = int(np.argmax(d))
+                if best is None or d[j] > best[0]:
+                    best = (d[j], r[j])
+            if best is not None:
+                placed.append(best[1]); pts.append(tuple(ax.transData.inverted().transform(best[1])))
+        if pts:
+            ax.clabel(cs, manual=pts, fmt=fmt, fontsize=fs, inline=True, inline_spacing=2)
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -243,11 +366,11 @@ def fig_validation():
     axs[0, 0].legend(loc="upper left", fontsize=7)
     ax = axs[1, 1]
     t8 = v["table8_T"]
-    lim = (25, 100)
+    lim = (25, 112)
     ax.plot(lim, lim, color=INK, lw=0.7)
     ax.plot(lim, [lim[0] + 5, lim[1] + 5], color=MID, lw=0.6, ls=(0, (4, 2)))
     ax.plot(lim, [lim[0] - 5, lim[1] - 5], color=MID, lw=0.6, ls=(0, (4, 2)))
-    ax.plot(t8["implied"], t8["pred"], "D", ms=4.2, mfc="white", mec=INK, ls="", label="29 L, precooled, mixed mean")
+    ax.plot(t8["implied"], t8["pred"], "D", ms=4.2, mfc="white", mec=INK, ls="", label="29 L precooled, mixed mean")
     for row, mk in zip(v["tank244"], ("o", "s")):
         runs = [r for r in row["runs"] if r[0] == 3.0]
         lo, hi = runs[0][2], runs[1][2]
@@ -255,11 +378,11 @@ def fig_validation():
         ax.plot([x, x], [lo, hi], color=BRICK, lw=1.1)
         ax.plot(x, lo, mk, ms=4.5, mfc=BRICK, mec=BRICK, ls="")
         ax.plot(x, hi, mk, ms=4.5, mfc="white", mec=BRICK, ls="")
-    ax.plot([], [], "o", mfc=BRICK, mec=BRICK, ls="", label="244 L fast fill, inlet at reported minimum")
-    ax.plot([], [], "s", mfc=BRICK, mec=BRICK, ls="", label="244 L slow fill, inlet at reported minimum")
-    ax.plot([], [], "o", mfc="white", mec=BRICK, ls="", label="244 L, open marks: inlet 10 K warmer")
+    ax.plot([], [], "o", mfc=BRICK, mec=BRICK, ls="", label="244 L fast, inlet at minimum")
+    ax.plot([], [], "s", mfc=BRICK, mec=BRICK, ls="", label="244 L slow, inlet at minimum")
+    ax.plot([], [], "o", mfc="white", mec=BRICK, ls="", label="244 L, open: inlet 10 K warmer")
     ax.set_xlim(lim); ax.set_ylim(lim); ax.set_aspect("equal")
-    ax.set_xlabel("measured or implied $T$ [°C]"); ax.set_ylabel("model $T$ [°C]"); ax.legend(loc="lower right", fontsize=6.8); tag(ax, "d")
+    ax.set_xlabel("measured or implied $T$ [°C]"); ax.set_ylabel("model $T$ [°C]"); ax.legend(loc="lower right", fontsize=6.8, bbox_to_anchor=(1.03, -0.01), handletextpad=0.5); tag(ax, "d")
     out(fig, "fig04_validation_parity")
 
 
@@ -282,8 +405,10 @@ def fig_reference():
     ax = axs[0, 1]
     ax.plot(s["t"], s["T_u"] - C0, color=BRICK, label="upper zone $T_u$")
     ax.plot(s["t"], s["T_l"] - C0, color=PETROL, ls=(0, (5, 2)), label="lower zone $T_l$")
-    ax.plot(s1["t"], s1["T_bulk"] - C0, color=INK, ls=(0, (6, 1.5, 1.5, 1.5)), lw=0.9, label="single-zone limit")
-    ax.plot(s["t"], s["Ts_u"] - C0, color=INK, ls=(0, (1.2, 1.4)), lw=0.9, label="liner surface, upper")
+    ax.plot(s1["t"], s1["T_bulk"] - C0, color=INK, ls=(0, (6, 1.5, 1.5, 1.5)), lw=0.9, marker="^", ms=3.4, mfc="white", mew=0.7,
+            markevery=(0.03, 0.12), label="single-zone limit")
+    ax.plot(s["t"], s["Ts_u"] - C0, color=INK, ls=(0, (1.2, 1.4)), lw=0.9, marker="o", ms=3.2, mfc=INK, mew=0.7,
+            markevery=(0.09, 0.12), label="liner surface, upper")
     ax.set_ylabel("$T$ [°C]"); ax.set_ylim(0, 95); ax.legend(loc="lower right", fontsize=7); tag(ax, "b")
     limit(ax, x=s["t"][-1] * 0.03, ha="left")
     ax = axs[1, 0]
@@ -306,15 +431,14 @@ def fig_maps():
     for ax, T, tg in zip(axs, (0.0, 25.0, 40.0), "abc"):
         d = m[T]; Z = d["Z"][:, :, 0]
         cl = ax.contour(d["r"], d["tp"], Z, levels=np.arange(40, 130, 10), colors=[MID], linewidths=0.6)
-        ax.clabel(cl, fmt="%d", fontsize=6.5, inline_spacing=2)
-        ax.contour(d["r"], d["tp"], Z, levels=[85], colors=[INK], linewidths=1.6)
+        c85 = ax.contour(d["r"], d["tp"], Z, levels=[85], colors=[INK], linewidths=1.6)
         ct = ax.contour(d["r"], d["tp"], d["Z"][:, :, 1], levels=[120, 180, 240, 360], colors=[PETROL], linewidths=0.9,
                         linestyles=[(0, (4, 2))])
-        ax.clabel(ct, fmt="%d s", fontsize=6.5, inline_spacing=2)
         j = ref["j2601"][T]
         ax.plot(j["x"][0], -40, marker="*", ms=9, mfc="white", mec=BRICK, mew=1.0, clip_on=False, zorder=5)
         ax.set_xlabel("$r$ [MPa/min]"); tag(ax, tg)
         ax.text(0.98, 1.02, "$T_{amb}$ = %d °C" % T, transform=ax.transAxes, ha="right", va="bottom", fontsize=8)
+        place_labels(ax, [(ct, "%d s"), (cl, "%d")], obstacles=[c85], avoid=[(j["x"][0], -40)])
     axs[0].set_ylabel("$T_{pc}$ [°C]")
     hs = [Line2D([], [], color=MID, lw=0.6), Line2D([], [], color=INK, lw=1.6), Line2D([], [], color=PETROL, lw=0.9, ls=(0, (4, 2))),
           Line2D([], [], ls="", marker="*", ms=8, mfc="white", mec=BRICK)]
@@ -326,30 +450,27 @@ def fig_maps():
 def fig_mixing():
     """Predicted end-of-fill spread between the zones for the JRC fill against the two closure parameters."""
     m = load("mixing")
-    fig, ax = plt.subplots(figsize=(ONE, 66 * MM))
-    fig.subplots_adjust(left=0.16, right=0.97, bottom=0.17, top=0.93)
+    fig, ax = plt.subplots(figsize=(ONE, 70 * MM))
+    fig.subplots_adjust(left=0.16, right=0.97, bottom=0.16, top=0.97)
     B, R = np.meshgrid(m["betas"], m["rics"], indexing="ij")
-    lv = [2, 4, 10, 20, 30]
-    cl = ax.contour(R, B, m["spread"], levels=lv, colors=[MID], linewidths=0.6)
-    ax.clabel(cl, fmt="%d K", fontsize=6.5, inline_spacing=2)
-    ax.contour(R, B, m["spread"], levels=[m["measured"]], colors=[PETROL], linewidths=1.1, linestyles=[(0, (4, 2))])
-    ax.contour(R, B, m["spread"], levels=[m["spread_max"]], colors=[INK], linewidths=1.6)
-    ax.plot(1.0, 0.35, "o", ms=5, mfc="white", mec=INK)
-    ax.annotate("calibrated", (1.0, 0.35), xytext=(2.6, 0.66), fontsize=7, arrowprops=dict(arrowstyle="-", lw=0.5, color=INK))
+    cl = ax.contour(R, B, m["spread"], levels=[2, 4, 10, 20, 30], colors=[MID], linewidths=0.6)
+    cm = ax.contour(R, B, m["spread"], levels=[m["measured"]], colors=[PETROL], linewidths=1.1, linestyles=[(0, (4, 2))])
+    cb = ax.contour(R, B, m["spread"], levels=[m["spread_max"]], colors=[INK], linewidths=1.6)
     b, r = m["contour"][0]
-    ax.plot(r, b, "s", ms=5, mfc=INK, mec=INK)
-    ax.annotate("weakest mixing\nconsistent with data", (r, b), xytext=(5.0, 0.41), fontsize=7, va="center", ha="center",
-                arrowprops=dict(arrowstyle="-", lw=0.5, color=INK))
-    ax.plot(0.1, 0.15, "^", ms=5.5, mfc=BRICK, mec=BRICK, clip_on=False, zorder=5)
-    ax.annotate("box corner", (0.1, 0.15), xytext=(0.14, 0.27), fontsize=7, color=BRICK,
-                arrowprops=dict(arrowstyle="-", lw=0.5, color=BRICK))
+    ax.plot(1.0, 0.35, "o", ms=5, mfc="white", mec=INK, mew=0.9, zorder=6)
+    ax.plot(r, b, "s", ms=5, mfc=INK, mec=INK, zorder=6)
+    ax.plot(0.1, 0.15, "^", ms=5.5, mfc=BRICK, mec=BRICK, clip_on=False, zorder=6)
     ax.set_xscale("log"); ax.set_xlim(0.1, 10); ax.set_ylim(0.13, 1.02)
     ax.set_xticks([0.1, 0.3, 1, 3, 10]); ax.set_xticklabels(["0.1", "0.3", "1", "3", "10"]); ax.minorticks_off()
     ax.set_xlabel("$Ri_c$"); ax.set_ylabel("$\\beta$")
-    hs = [Line2D([], [], color=PETROL, lw=1.1, ls=(0, (4, 2))), Line2D([], [], color=INK, lw=1.6)]
-    ax.legend(hs, ["measured spread, %.0f K" % m["measured"], "plausible bound, %.0f K" % m["spread_max"]],
-              loc="upper right", fontsize=7)
+    hs = [Line2D([], [], color=PETROL, lw=1.1, ls=(0, (4, 2))), Line2D([], [], color=INK, lw=1.6),
+          Line2D([], [], ls="", marker="o", ms=5, mfc="white", mec=INK, mew=0.9), Line2D([], [], ls="", marker="s", ms=5, mfc=INK, mec=INK),
+          Line2D([], [], ls="", marker="^", ms=5.5, mfc=BRICK, mec=BRICK)]
+    leg = ax.legend(hs, ["measured spread, %.0f K" % m["measured"], "plausible bound, %.0f K" % m["spread_max"], "calibrated",
+                         "weakest plausible mixing", "box corner"], loc="upper right", fontsize=7, borderaxespad=0.2)
+    place_labels(ax, [(cl, "%d K")], obstacles=[cm, cb], avoid=[(1.0, 0.35), (r, b), (0.1, 0.15)], boxes=[leg])
     out(fig, "fig07_mixing")
+
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -410,7 +531,7 @@ def fig_robust():
     ax.set_xticks(x); ax.set_xticklabels([n[1] for n in names]); ax.set_xlim(-0.6, 2.6)
     ax.set_ylabel("$T_{hot}$ [°C]"); tag(ax, "c")
     lo, hi = ax.get_ylim(); ax.set_ylim(lo - 1, max(hi, 86.5) + 1)
-    limit(ax, x=2.55)
+    limit(ax, x=-0.55, ha="left")
     hs = [Line2D([], [], **st["nominal"]), Line2D([], [], **st["robust"]), Line2D([], [], **st["box"]),
           Line2D([], [], ls="", marker="*", ms=9, mfc="white", mec=INK),
           Line2D([], [], ls="", marker="o", mfc="white", mec=INK), Line2D([], [], ls="", marker="o", mfc=INK, mec=INK)]
@@ -463,8 +584,8 @@ def fig_effectiveness():
     T_hot = d["Z"][:, :, 0]; T0 = d["Z0"][:, 0][None, :]
     eff = (T0 - T_hot) / (T0 - d["tp"][:, None])
     cl = ax.contour(d["r"], d["tp"], eff, levels=np.arange(0.15, 0.41, 0.05), colors=[PETROL], linewidths=0.8)
-    ax.clabel(cl, fmt="%.2f", fontsize=6.5, inline_spacing=2)
-    ax.contour(d["r"], d["tp"], T_hot, levels=[85], colors=[INK], linewidths=1.6)
+    c85 = ax.contour(d["r"], d["tp"], T_hot, levels=[85], colors=[INK], linewidths=1.6)
+    place_labels(ax, [(cl, "%.2f")], obstacles=[c85])
     ax.set_xlabel("$r$ [MPa/min]"); ax.set_ylabel("$T_{pc}$ [°C]"); tag(ax, "a")
     hs = [Line2D([], [], color=PETROL, lw=0.8), Line2D([], [], color=INK, lw=1.6)]
     ax.legend(hs, ["$\\varepsilon_T$", "$T_{hot}$ = 85 °C"], loc="lower right", fontsize=7, ncol=2, bbox_to_anchor=(1.0, 1.0),
@@ -476,11 +597,15 @@ def fig_effectiveness():
            ("ramp", dict(color=BRICK, ls=(0, (6, 1.5, 1.5, 1.5))), "ramp only"))
     for key, s_, lab in sty:
         F = b["subsets"][key]["front"]["F"]
-        _front(ax, F, s_, lab)
+        if key == "cascade":
+            o_ = np.argsort(F[:, 0])
+            ax.plot(F[o_, 0], F[o_, 1], marker="s", ms=2.6, mfc=s_["color"], mec=s_["color"], zorder=6, label=lab, **s_)
+        else:
+            _front(ax, F, s_, lab)
         if len(F) == 1:
-            ax.plot(F[:, 0], F[:, 1], "o", ms=3.5, color=s_["color"])
+            ax.plot(F[:, 0], F[:, 1], "o", ms=3.5, color=s_["color"], zorder=6)
     _front(ax, b["robust"]["F"], dict(color=INK, ls="-", lw=1.3), "integrated")
-    ax.plot(ref["t"], ref["e_station"], "*", ms=10, mfc="white", mec=INK, mew=1.0, ls="", label="J2601 table fill")
+    ax.plot(ref["t"], ref["e_station"], "*", ms=10, mfc="none", mec=INK, mew=1.0, ls="", label="J2601 table fill", zorder=3)
     ax.set_xlabel("$t_f$ [s]"); ax.set_ylabel("$e_{st}$ [kWh/kg]"); ax.set_xlim(90, 420); tag(ax, "b")
     ax.legend(loc="upper right", fontsize=7)
     # (c) maximum local and mixed-mean temperature of the shortest-time and least-electricity designs
@@ -497,7 +622,7 @@ def fig_effectiveness():
         ax.plot(xx, blk, "_", ms=9, mew=1.6, color=BRICK, ls="", label="mixed mean $T_{mix}$" if j == 0 else None)
     ax.set_xticks(x); ax.set_xticklabels(labels); ax.set_ylabel("$T_{hot}$ [°C]"); ax.set_ylim(0, 125)
     ax.axhline(85, color=INK, lw=LIMIT_LW, ls=(0, (6, 2)))
-    ax.text(4.62, 86.2, "85 °C", ha="right", va="bottom", fontsize=7.5)
+    ax.text(-0.5, 86.2, "85 °C", ha="left", va="bottom", fontsize=7.5)
     ax.legend(loc="upper left", fontsize=7, ncol=2, bbox_to_anchor=(0.0, 1.02), columnspacing=1.0, handlelength=1.6)
     tag(ax, "c")
     # (d) reductions relative to the J2601 fill (robust designs)
@@ -512,9 +637,8 @@ def fig_effectiveness():
         xx = x + (j - 0.5) * (w + 0.04)
         ax.bar(xx, vals, w, fc="white" if hatch else INK, ec=INK, lw=0.7, hatch=hatch, label=lab)
         for xi, v_ in zip(xx, vals):
-            if abs(v_) < 0.05:
-                continue
-            ax.text(xi, v_ + (1.2 if v_ >= 0 else -1.2), ("%.0f" % v_) if abs(v_) >= 9.5 else ("%.1f" % v_), ha="center",
+            txt = "0" if abs(v_) < 0.05 else (("%.0f" % v_) if abs(v_) >= 9.5 else ("%.1f" % v_))
+            ax.text(xi, v_ + (1.2 if v_ >= 0 else -1.2), txt, ha="center",
                     va="bottom" if v_ >= 0 else "top", fontsize=6.5)
     ax.axhline(0, color=INK, lw=0.6)
     ax.set_xticks(x); ax.set_xticklabels([c[0] for c in cases]); ax.set_ylabel("reduction from J2601 fill [%]")
@@ -548,8 +672,8 @@ def fig_sobol():
 
 def fig_energy():
     e = load("energy"); r = load("reference")
-    fig, axs = plt.subplots(1, 2, figsize=(TWO, 70 * MM))
-    fig.subplots_adjust(left=0.075, right=0.985, bottom=0.31, top=0.92, wspace=0.28)
+    fig, axs = plt.subplots(1, 2, figsize=(TWO, 76 * MM))
+    fig.subplots_adjust(left=0.075, right=0.985, bottom=0.35, top=0.93, wspace=0.28)
     ax = axs[0]
     a2 = r["stop70_2stage"]; a = e["ref"]
     cols = [("earlier\naccounting", r["class"]["e_comp"], 0.0, r["class"]["e_chill"], 0.0),
@@ -564,7 +688,7 @@ def fig_energy():
     for xi, b_ in zip(x, bot):
         ax.text(xi, b_ + 0.05, "%.2f" % b_, ha="center", va="bottom", fontsize=7.5)
     ax.set_xticks(x); ax.set_xticklabels([c[0] for c in cols]); ax.set_ylabel("$e$ [kWh/kg]"); ax.set_ylim(0, 3.0); tag(ax, "a")
-    ax.legend(loc="upper center", bbox_to_anchor=(0.45, -0.2), ncol=2, fontsize=7, columnspacing=1.0)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.45, -0.27), ncol=2, fontsize=7, columnspacing=1.0)
     ax = axs[1]; u = e["util"]
     op_ = u[:, 3] + u[:, 4] + u[:, 5]
     ax.plot(u[:, 1], u[:, 2] + op_, "-", color=INK, lw=1.4, label="total, $n$ = 0.7")
@@ -577,7 +701,7 @@ def fig_energy():
     ax.set_xscale("log"); ax.set_yscale("log"); ax.set_xlabel("station throughput [kg/day]"); ax.set_ylabel("$c$ [\\$/kg]")
     ax.set_xticks([30, 100, 300, 1000]); ax.set_xticklabels(["30", "100", "300", "1000"])
     ax.set_yticks([0.01, 0.1, 1.0]); ax.set_yticklabels(["0.01", "0.1", "1"])
-    ax.legend(loc="upper center", bbox_to_anchor=(0.45, -0.2), ncol=2, fontsize=7, columnspacing=1.0); tag(ax, "b")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.45, -0.27), ncol=2, fontsize=7, columnspacing=1.0); tag(ax, "b")
     out(fig, "fig12_energy_cost")
 
 
@@ -585,15 +709,12 @@ def fig_graphical():
     """Graphical abstract: the two-zone tank, the robust and nominal fronts and the J2601 point."""
     o = load("optimise"); b = o[25.0]; ref = b["ref"]
     fig = plt.figure(figsize=(TWO, 70 * MM))
-    ax0 = fig.add_axes([0.0, 0.0, 0.42, 1.0]); ax0.set_xlim(0, 75); ax0.set_ylim(0, 70); ax0.axis("off")
-    shell = FancyBboxPatch((8, 18), 60, 30, boxstyle="round,pad=0,rounding_size=15", fc="white", ec=INK, lw=2.0)
-    ax0.add_patch(shell)
-    up = Rectangle((8, 33), 60, 15, fc="none", ec=INK, lw=0, hatch="////", alpha=0.35); ax0.add_patch(up); up.set_clip_path(shell)
-    ax0.plot([9, 67], [33, 33], color=INK, lw=0.7, ls=(0, (4, 2)))
-    ax0.text(38, 40.5, "hot upper zone, $T_u$", ha="center", fontsize=8, bbox=dict(fc="white", ec="none", pad=1))
-    ax0.text(38, 25, "lower zone with inlet jet, $T_l$", ha="center", fontsize=8)
-    _arrow(ax0, (0, 29), (16, 29), lw=1.5, head=9)
-    ax0.text(38, 55, "two-zone real-gas tank model", ha="center", fontsize=8.5, fontweight="bold")
+    ax0 = fig.add_axes([0.0, 0.0, 0.42, 1.0]); ax0.set_xlim(0, 74.76); ax0.set_ylim(0, 70); ax0.axis("off")
+    ym = _tank(ax0, 8, 18, 60, 30, lw=2.0)
+    ax0.text(38, ym + 7.5, "hot upper zone, $T_u$", ha="center", va="center", fontsize=8, bbox=WHITE, zorder=7)
+    ax0.text(41, ym - 10, "lower zone with inlet jet, $T_l$", ha="center", va="center", fontsize=8, zorder=7)
+    _arrow(ax0, (0.5, ym - 4), (17, ym - 4), lw=1.5, head=2.6)
+    ax0.text(38, 56, "two-zone real-gas tank model", ha="center", fontsize=8.5, fontweight="bold")
     ax0.text(38, 9, "limit applied to max($T_u$, $T_l$) under\nweak mixing consistent with JRC data", ha="center", fontsize=7.5)
     ax = fig.add_axes([0.52, 0.2, 0.46, 0.68])
     _front(ax, b["nominal"]["F"], dict(color=INK, ls="-"), "nominal mixing")
