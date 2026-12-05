@@ -170,8 +170,14 @@ To regenerate every number and figure of the manuscript:
 
     pip install -r requirements-paper.txt
     python paper/run_all.py
+    python paper/run_checks.py
     python paper/figures.py
+    python paper/build_manuscript.py
+    python paper/build_package.py
+    python paper/audit_numbers.py
 
 `run_all.py` takes part names (for example `python paper/run_all.py optimise_25 optimise_0_40 optimise_merge`) so the 25 °C optimisation and the 0 and 40 °C optimisations can run in two processes.
+
+`run_checks.py` holds the checks of the assumptions: every robust design simulated over the whole plausible mixing region, other levels of the mixing bound, calibration fills against independent validation fills, the optimised fills applied to tanks they were not designed for, precooler capacity and response time, compressor efficiency and auxiliary power, the convergence of the equal-pressure step and the numerical tolerances, and the zone split, inlet split, tank shape and injector diameter. `build_manuscript.py` fills the manuscript and the supplementary material from the results (it needs pandoc 3 and XeLaTeX, and the two text templates, which are not in the repository), `build_package.py` writes the highlights and the figure files, and `audit_numbers.py` checks that the numbers in the abstract, highlights and conclusions agree with the body and with the results files.
 
 Which parameters are taken from independent sources, which are assumed and which are fitted is listed at the top of `h2lab/research/jrc.py`.

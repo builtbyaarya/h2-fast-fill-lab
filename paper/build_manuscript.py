@@ -272,7 +272,7 @@ N["tab_recon"] = table(["Step", "Compressor, kWh/kg", "Refrigeration, kWh/kg", "
                         ("Same accounting recomputed with the research model", f(s2["e_comp_class"], 2), f(s2["e_ref_shaft"], 2), f(s2["e_comp_class"] + s2["e_ref_shaft"], 2)),
                         ("Delivery pressure follows the bank during refill", f(s2["e_comp_gas"], 2), f(s2["e_ref_shaft"], 2), f(s2["e_comp_gas"] + s2["e_ref_shaft"], 2)),
                         ("5 stages instead of 2", f(s70["e_comp_gas"], 2), f(s70["e_ref_shaft"], 2), f(s70["e_comp_gas"] + s70["e_ref_shaft"], 2)),
-                        ("Mechanical and motor efficiency (0.95 each); refrigeration drive 0.90", f(s70["e_comp"], 2), f(s70["e_ref"], 2), f(s70["e_station"], 2)),
+                        ("Mechanical and motor efficiency (0.95 each); refrigeration motor 0.90", f(s70["e_comp"], 2), f(s70["e_ref"], 2), f(s70["e_station"], 2)),
                         ("Fill continued to 95 % state of charge (J2601 baseline of this paper)", f(a["e_comp"], 2), f(a["e_ref"], 2), f(a["e_station"], 2))])
 u = ene["util"]
 i40 = int(np.argmin(np.abs(u[:, 0] - 40)))
@@ -286,10 +286,281 @@ N.update(iso=f(ene["isothermal"], 2), w5=f(sum(r["w"] for r in st5) / 3.6e6, 2),
          cap40=f(u[i40, 2], 2), cap40_lo=f(u[i40, 8], 2), cap40_hi=f(u[i40, 9], 2), cap_ratio=f(u[i40, 2] / r0["c_op"], 1),
          sb40=f(u[i40, 5], 2), cars_h=f(ene["capacity_cars_per_hour"], 1), P15=f(a["P15"], 0), Pc=f(a["P_comp_rated"], 0),
          e_in=f(a["e_in"], 1), e_out=f(a["e_out"], 1), peak_ref=f(a["peak_ref_kW"], 0), fast_cars=f(3600 / (robP["fast"]["t"] + 120), 1))
+
+# ---- checks of the assumptions (run_checks.py) ------------------------------------------------------------------------
+spl, reg, bnd, tkn, pcl, cmp_, nck, tzc = (L(n) for n in ("split", "robust_region", "bound", "tank_knowledge", "precooler", "compressor",
+                                                            "numerics_checks", "twozone_checks"))
+# calibration fills against independent validation fills
+vv, vc = spl["val"], spl["cal"]
+vx = spl["val_wo_outlier"]
+ev = np.sort(np.asarray(spl["val_err"]))
+gv = spl["val_groups"]
+N.update(val_n=str(spl["n_val"]), cal_n=str(spl["n_cal"]), val_bias=sg(vv["m_TC5"]["bias"], 1), val_mae=f(vv["m_TC5"]["mae"], 1),
+         val_rmse=f(vv["m_TC5"]["rmse"], 1), val_max=f(vv["m_TC5"]["max"], 1), cal_bias=sg(vc["m_TC5"]["bias"], 1), cal_rmse=f(vc["m_TC5"]["rmse"], 1),
+         valx_n=str(vx["n"]), valx_bias=sg(vx["bias"], 1), valx_rmse=f(vx["rmse"], 1), valx_max=f(vx["max"], 1),
+         valx_lo=sg(ev[1], 1), valx_hi=sg(ev[-1], 1), v72_n=str(gv["to72"]["n"]), v72_bias=sg(gv["to72"]["bias"], 1), v72_rmse=f(gv["to72"]["rmse"], 1),
+         v15_n=str(gv["from15"]["n"]), v15_bias=sg(gv["from15"]["bias"], 1), v15_rmse=f(gv["from15"]["rmse"], 1),
+         v30_n=str(gv["to30"]["n"]), v30_rmse=f(gv["to30"]["rmse"], 1),
+         vtop_bias=sg(vv["m_top"]["bias"], 1), vtop_rmse=f(vv["m_top"]["rmse"], 1), vboss_rmse=f(vv["m_boss"]["rmse"], 1), vboss_n=str(vv["m_boss"]["n"]))
+assert abs(ev[0] - (-vv["m_TC5"]["max"])) < 1e-6      # the largest error is the one suspect fill to 30 MPa, and it is negative
+oat = {r[0]: r for r in spl["oat"]}
+o8 = lambda k: oat[k][1]
+o5 = lambda k: oat[k][2]
+N["tab_oat"] = table(["Change of one input", "Precooled fills: bias of the mean temperature, K", "Range, K", "State of charge bias, % points",
+                      "Fills at 20 °C: TC-5 bias, K", "RMSE, K"],
+                     [(("As simulated" if k == "base" else k[0].upper() + k[1:]), sg(o8(k)["bias"], 1), f"{sg(o8(k)['lo'], 1)} to {sg(o8(k)['hi'], 1)}",
+                       sg(o8(k)["soc_bias"], 1), sg(o5(k)["bias"], 1) if o5(k) else "", f(o5(k)["rmse"], 1) if o5(k) else "") for k in oat],
+                     align=["l", "r", "r", "r", "r", "r"])
+N.update(oat_in5=sg(o8("inlet gas 5 K colder")["bias"], 1), oat_in10=sg(o8("inlet gas 10 K colder")["bias"], 1),
+         oat_in_slope=f((o8("inlet gas 5 K warmer")["bias"] - o8("inlet gas 5 K colder")["bias"]) / 10.0, 1),
+         oat_liner_lo=sg(o8("liner 3 mm")["bias"], 1), oat_liner_hi=sg(o8("liner 6 mm")["bias"], 1),
+         oat_boss_lo=sg(o8("boss area 1.5 times")["bias"], 1), oat_boss_hi=sg(o8("boss area halved")["bias"], 1),
+         oat_lin=sg(o8("single linear ramp")["bias"], 1), oat_wall=sg(o8("wall starts 5 K warmer than the gas")["bias"], 1),
+         oat5_in_lo=sg(o5("inlet gas 5 K colder")["bias"], 1), oat5_in_hi=sg(o5("inlet gas 5 K warmer")["bias"], 1),
+         mdot_ts=f(spl["mdot_shape"]["mdot_max_two_stage"] * 1e3, 0), mdot_lin=f(spl["mdot_shape"]["mdot_max_linear"] * 1e3, 0))
+other = max(abs(o8(k)["bias"] - o8("base")["bias"]) for k in oat if not k.startswith("inlet") and k != "base")
+N["oat_other"] = f(np.ceil(other * 2) / 2, 1)
+
+# robust constraint over the whole plausible region
+frs = reg["fronts"]
+N.update(reg_points=str(reg["n_points"]), reg_contour=str(len(reg["contour"])), reg_designs=str(sum(len(v["Tmax"]) for v in frs.values())),
+         reg_fills=f"{reg['n_points'] * sum(len(v['Tmax']) for v in frs.values()):,}", reg_over=str(sum(v["n_over"] for v in frs.values())),
+         reg_max=f(max(v["Tmax"].max() for v in frs.values()), 2), reg_n25=str(len(frs[25.0]["Tmax"])))
+assert N["reg_over"] == "0" and all(a == (0.15, reg["contour"][0][1]) for v in frs.values() for a in v["arg"])
+assert all(m["max_rise_with_beta"] < 0 and m["max_rise_with_ric"] < 0 for m in reg["monotone"].values())
+ext = {round(r["beta"], 3): r for r in reg["extension"] if "lean" in r}
+N.update(ext12=f(max(ext[0.12]["lean"], ext[0.12]["knee"]), 1), ext10=f(max(ext[0.1]["lean"], ext[0.1]["knee"]), 1),
+         ext075=f(max(ext[0.075]["lean"], ext[0.075]["knee"]), 1), ext075_ric=f(ext[0.075]["Ri_c"], 0), ext10_ric=f(ext[0.1]["Ri_c"], 1))
+
+# other values of the bound, and the closure applied to other tanks
+bb = {r["mult"]: r for r in bnd["bounds"]}
+bde = lambda m: 100 * (1 - bb[m]["e_lean"] / bb[m]["e_ref"])
+N["tab_bound"] = table(["Bound on the spread, K", "Multiple of the measured 3 K", "$Ri_c^{*}$ at $\\beta$ = 0.15", "J2601 fill, $T_{hot}^{weak}$, °C",
+                        "Shortest robust fill, s", "Least $e_{st}$ at the J2601 fill time, kWh/kg", "Reduction against J2601, %"],
+                       [(f(r["bound"], 1), f(m, 1), f(r["Ri_c"], 2), f(r["j2601_weak"], 1), f(r["t_fast"], 0), f(r["e_lean"], 3), f(bde(m), 1)) for m, r in sorted(bb.items())])
+N.update(b45_de=f(bde(1.5), 1), b9_de=f(bde(3.0), 1), b12_de=f(bde(4.0), 1), b6_de=f(bde(2.0), 1),
+         b_tfast_lo=f(min(r["t_fast"] for r in bb.values()), 0), b_tfast_hi=f(max(r["t_fast"] for r in bb.values()), 0))
+assert N["b6_de"] == N["rlean_de"]
+trows = [r for r in bnd["tanks"] if "244" not in r["name"]]
+N["tab_tanks"] = table(["Tank and condition", "Fill time, s", "Lowest injector velocity, m/s", "Largest $Ri$ (calibrated)", "End-of-fill spread, calibrated closure, K",
+                        "End-of-fill spread, weakest plausible mixing, K", "$T_{hot}$, weakest plausible mixing, °C"],
+                       [(r["name"] + (" (5 MPa, 25 °C)" if r["name"].endswith(" L") else ""), f(r["cal"]["t"], 0), f(r["cal"]["u_min"], 1), f(r["cal"]["Ri_max"], 2),
+                         f(r["cal"]["dT_end"], 1), f(r["weak"]["dT_end"], 1), f(r["weak"]["T_hot"], 1)) for r in trows])
+tk = {r["name"]: r for r in trows}
+N.update(tk141_cal=f(tk["141 L"]["cal"]["dT_end"], 1), tk141_weak=f(tk["141 L"]["weak"]["dT_end"], 1), tk40_weak=f(tk["141 L, 40 °C"]["weak"]["dT_end"], 1),
+         tk60_weak=f(tk["60 L"]["weak"]["dT_end"], 1), tk60_u=f(tk["60 L"]["cal"]["u_min"], 1), tk174_weak=f(tk["174 L"]["weak"]["dT_end"], 1),
+         tk141_u=f(tk["141 L"]["cal"]["u_min"], 0), lean_u=f(bnd["lean"]["cal"]["u_min"], 0), lean_spread_weak=f(bnd["lean"]["weak"]["dT_end"], 1))
+
+# two-zone approximation: zone split, inlet split, tank shape, injector
+def tz(key, v, d="lean", c="weak", q="T_hot"):
+    return [r for r in tzc[key] if abs(r["v"] - v) < 1e-9][0][d][c][q]
+N["tab_twozone"] = table(["Parameter", "Value", "$T_{hot}$, calibrated closure, °C", "$T_{hot}$, weakest plausible mixing, °C", "End-of-fill $T_u-T_l$, weakest mixing, K", "Lowest injector velocity, m/s"],
+                         [(lab if i == 0 else "", fmt(r["v"]), f(r["lean"]["cal"]["T_hot"], 1), f(r["lean"]["weak"]["T_hot"], 1), sg(r["lean"]["weak"]["dT_end"], 1), f(r["lean"]["cal"]["u_min"], 1))
+                          for key, lab, fmt in (("phi", "Upper-zone volume fraction $\\phi$", lambda v: f(v, 1)), ("chi", "Inlet fraction to the upper zone $\\chi$", lambda v: f(v, 2)),
+                                                ("aspect", "Length-to-diameter ratio", lambda v: f(v, 0)), ("d_inj", "Injector diameter, mm", lambda v: f(v * 1e3, 0)))
+                          for i, r in enumerate(tzc[key])])
+phiT = [r["lean"]["weak"]["T_hot"] for r in tzc["phi"]]
+chiT = [r["lean"]["weak"]["T_hot"] for r in tzc["chi"]]
+N.update(phi_lo=f(min(phiT), 1), phi_hi=f(max(phiT), 1), chi_lo=f(min(chiT), 1), chi_hi=f(max(chiT), 1),
+         asp2=f(tz("aspect", 2.0), 1), asp6=f(tz("aspect", 6.0), 1), d3=f(tz("d_inj", 0.003), 1), d8=f(tz("d_inj", 0.008), 1), d10=f(tz("d_inj", 0.010), 1),
+         d8_u=f(tz("d_inj", 0.008, c="cal", q="u_min"), 1), d10_u=f(tz("d_inj", 0.010, c="cal", q="u_min"), 1), d10_spread=f(tz("d_inj", 0.010, q="dT_end"), 0),
+         np_Tu=f(tzc["no_precool"]["Tu"], 0), np_Tl=f(tzc["no_precool"]["Tl"], 0), np_low_s=f(tzc["no_precool"]["lower_hotter_s"], 0))
+assert chiT[0] == max(chiT)       # the axial inlet assigned to the lower zone is the most severe arrangement
+
+# the optimised fills applied to tanks they were not designed for
+N["tab_known"] = table(["Tank or initial state", "SAE J2601 table fill", "Robust, shortest", "Robust, compromise", "Robust, least $e_{st}$"],
+                       [(r["name"][0].upper() + r["name"][1:], *[f(r[d]["T_weak"], 1) for d in ("j2601", "fast", "knee", "lean")]) for r in tkn["rows"]])
+kn = {r["name"]: r for r in tkn["rows"]}
+off = [r for r in tkn["rows"][1:]]
+N.update(kn_soak10=f(kn["tank and gas 10 K above ambient"]["lean"]["T_weak"], 1), kn_soak20=f(kn["tank and gas 20 K above ambient"]["lean"]["T_weak"], 1),
+         kn_p2=f(kn["initial pressure 2 MPa"]["lean"]["T_weak"], 1), kn_174=f(kn["174 L tank (7.0 kg)"]["lean"]["T_weak"], 1),
+         kn_n_off=str(len(off)), kn_n_fail=str(sum(max(r["knee"]["T_weak"], r["lean"]["T_weak"]) > 85.0 for r in off)),
+         kn_j_max=f(max(r["j2601"]["T_weak"] for r in off), 1), kn_j_max_noinj=f(max(r["j2601"]["T_weak"] for r in off if "injector" not in r["name"]), 1),
+         kn_fast_max=f(max(r["fast"]["T_weak"] for r in off), 1), kn_lean_max=f(max(r["lean"]["T_weak"] for r in off if "injector" not in r["name"]), 1))
+
+# precooler capacity and response
+pf = pcl["front"]
+r25, r40, r0_ = pf[25.0][1:], pf[40.0][1:], pf[0.0][1:]
+capd = {r["Q"]: r for r in pcl["capacity"]}
+lag = {(r["tau"], r["warm"]): r for r in pcl["lag"]}
+ofs = {r["dT"]: r for r in pcl["offset"]}
+lim25 = r25[:, 1] > 0.5
+N.update(pc_n_lim=str(int(lim25.sum())), pc_t_lim=f(r25[lim25][:, 0].max(), 0), pc_share=f(100 * (r25[:, 1] / r25[:, 0]).max(), 0),
+         pc_fast_tcap=f(capd[60.0]["fast"]["t_cap"], 0), pc_dT_mean=f(r25[:, 4].max(), 1), pc_peak_ideal=f(r25[:, 6].max(), 0),
+         pc_lean_peak=f(robP["lean"]["Qpc_max"], 0), pc_knee_peak=f(robP["knee"]["Qpc_max"], 0),
+         pc40_share=f(100 * (r40[:, 1] / r40[:, 0]).max(), 0), pc40_dT=f(r40[:, 4].max(), 1), pc40_peak=f(r40[:, 6].max(), 0), pc0_peak=f(r0_[:, 6].max(), 0),
+         pc45_lean=f(capd[45.0]["lean"]["T_weak"], 1), pc45_knee=f(capd[45.0]["knee"]["T_weak"], 1), pc45_fast_t=f(capd[45.0]["fast"]["t"], 0),
+         pc45_fast_T=f(capd[45.0]["fast"]["T_weak"], 1), pc30_fast_T=f(capd[30.0]["fast"]["T_weak"], 1), pc30_lean=f(capd[30.0]["lean"]["T_weak"], 1),
+         pc90_fast_t=f(capd[90.0]["fast"]["t"], 0), pc90_fast_T=f(capd[90.0]["fast"]["T_weak"], 1),
+         lagc30=f(lag[(30.0, False)]["lean"]["T_weak"], 1), lagw5=f(lag[(5.0, True)]["lean"]["T_weak"], 1), lagw10=f(lag[(10.0, True)]["lean"]["T_weak"], 1),
+         lagw30=f(lag[(30.0, True)]["lean"]["T_weak"], 1), lagw10_j=f(lag[(10.0, True)]["j2601"]["T_weak"], 1), lagw30_j=f(lag[(30.0, True)]["j2601"]["T_weak"], 1),
+         lagw5_t=f(lag[(5.0, True)]["t_window"], 0), lagw10_t=f(lag[(10.0, True)]["t_window"], 0), lagw30_t=f(lag[(30.0, True)]["t_window"], 0),
+         ofs_slope=f((ofs[5.0]["lean"]["T_weak"] - ofs[0.0]["lean"]["T_weak"]) / 5.0, 1), ofs1=f(ofs[1.0]["lean"]["T_weak"], 1))
+qs = [15.0, 20.0, 30.0, 45.0, 60.0, 90.0, 1e9]
+N["tab_pc_cap"] = table(["Capacity, kW", "J2601: $T$", "Shortest: $t_f$", "$T$", "$t_{cap}$", "Compromise: $T$", "$t_{cap}$", "Least $e_{st}$: $T$", "$t_{cap}$"],
+                        [("unlimited" if q > 1e6 else f(q, 0), f(capd[q]["j2601"]["T_weak"], 1), f(capd[q]["fast"]["t"], 0), f(capd[q]["fast"]["T_weak"], 1), f(capd[q]["fast"]["t_cap"], 0),
+                          f(capd[q]["knee"]["T_weak"], 1), f(capd[q]["knee"]["t_cap"], 0), f(capd[q]["lean"]["T_weak"], 1), f(capd[q]["lean"]["t_cap"], 0)) for q in qs])
+N["tab_pc_lag"] = table(["$\\tau$, s", "Start", "Time to −33 °C, s", "J2601", "Shortest", "Compromise", "Least $e_{st}$"],
+                        [(f(k[0], 0), "ideal" if k[0] == 0 else ("warm" if k[1] else "cold"), "" if not k[1] else f(r["t_window"], 0),
+                          *[f(r[d]["T_weak"], 1) for d in ("j2601", "fast", "knee", "lean")]) for k, r in lag.items()])
+
+# compressor, intercooling, auxiliary power
+cr = {r["name"]: r for r in cmp_["rows"]}
+N["tab_comp"] = table(["Case", "J2601 fill, kWh/kg", "Robust least $e_{st}$, kWh/kg", "Saving, kWh/kg", "Saving, %"],
+                      [({"base": "As in Table 1 ($\\eta_s$ = 0.70, 5 stages, coolers at ambient + 10 K)", "eta_s 0.50": "$\\eta_s$ = 0.50", "eta_s 0.60": "$\\eta_s$ = 0.60",
+                         "eta_s 0.80": "$\\eta_s$ = 0.80", "intercooler 20 K": "Coolers at ambient + 20 K", "intercooler 30 K": "Coolers at ambient + 30 K",
+                         "3 stages": "3 stages", "4 stages": "4 stages", "auxiliary 0.2 kWh/kg": "Auxiliary electricity 0.2 kWh/kg", "auxiliary 0.5 kWh/kg": "Auxiliary electricity 0.5 kWh/kg",
+                         "auxiliary 1.0 kWh/kg": "Auxiliary electricity 1.0 kWh/kg", "refrigeration work x 0.5": "Refrigeration work halved (COP doubled)",
+                         "refrigeration work x 2.0": "Refrigeration work doubled (COP halved)",
+                         "worst combination": "$\\eta_s$ = 0.50, coolers + 30 K, auxiliary 0.5 kWh/kg, refrigeration work halved"}[k],
+                        f(r["j"]["e"], 2), f(r["lean"]["e"], 2), f(r["lean"]["d_abs"], 2), f(r["lean"]["d_rel"], 1)) for k, r in cr.items()])
+N.update(cmp_abs=f(cr["base"]["lean"]["d_abs"], 2), cmp50=f(cr["eta_s 0.50"]["lean"]["d_rel"], 1), cmp80=f(cr["eta_s 0.80"]["lean"]["d_rel"], 1),
+         cmp_aux05=f(cr["auxiliary 0.5 kWh/kg"]["lean"]["d_rel"], 1), cmp_aux1=f(cr["auxiliary 1.0 kWh/kg"]["lean"]["d_rel"], 1),
+         cmp_worst=f(cr["worst combination"]["lean"]["d_rel"], 1), cmp_cop2=f(cr["refrigeration work x 2.0"]["lean"]["d_rel"], 1),
+         cmp_e50=f(cr["eta_s 0.50"]["j"]["e"], 2), cmp_e80=f(cr["eta_s 0.80"]["j"]["e"], 2),
+         rlean_er=f(robP["lean"]["e_ref"], 2), rlean_ec=f(robP["lean"]["e_comp"], 2), er_red=f(100 * (1 - robP["lean"]["e_ref"] / r0["e_ref"]), 0),
+         rfast_e=f(robP["fast"]["e_station"], 2), rfast_de=f(100 * (robP["fast"]["e_station"] / r0["e_station"] - 1), 1))
+assert max(abs(r["lean"]["d_abs"] - cr["base"]["lean"]["d_abs"]) for k, r in cr.items() if "refrigeration" not in k and "worst" not in k) < 0.005
+
+# numerical checks
+pj = nck["projection"]
+tl_ = nck["tol"]
+base_row = tl_[np.argmin(np.abs(tl_[:, 0] - 1.0))]
+dev = lambda rows: float(np.max(np.abs(rows[:, [2, 3, 7, 8]] - base_row[[2, 3, 7, 8]])))
+ff = nck["front_fine"]
+dts_all = np.array([(r[0], r[2]) for r in num["dt"]])
+N.update(pj_fills=str(pj["fills"]), pj_steps=f"{pj['steps'] / 1e6:.1f}", pj_mean=f(pj["iter_mean"], 1), pj_max=str(pj["iter_max"]), pj_mix=str(pj["mix_limited"]),
+         tol_dev=("%.0e" % dev(tl_[tl_[:, 0] <= 1e3])).replace("e-0", "e-"), tol_dev4=("%.0e" % dev(tl_[tl_[:, 0] >= 1e4])).replace("e-0", "e-"),
+         fo_max=f(nck["fourier"][0.05]["Fo_max"], 2), fo_n=str(nck["fourier"][0.05]["n"]), fo_dx=f(nck["fourier"][0.05]["dx_min_mm"], 2),
+         dt_coarse=f(abs(dts_all[0, 1] - dts_all[-1, 1]), 2),
+         dtl_weak=f(np.ptp(nck["dt_lean"][nck["dt_lean"][:, 0] <= 0.05][:, 3]), 3), dtl_e=f(100 * np.ptp(nck["dt_lean"][:, 4]) / nck["dt_lean"][2, 4], 3),
+         fine_dt=f(np.abs(ff[:, 0]).max(), 2), fine_de=f(100 * np.abs(ff[:, 1] / ff[:, 8]).max(), 3), fine_dT=f(max(np.abs(ff[:, 2]).max(), np.abs(ff[:, 3]).max()), 2),
+         fine_over=str(int((np.maximum(ff[:, 4], ff[:, 5]) > 85.0 + 1e-9).sum())))
+assert pj["residual_max"] < 1.0 and N["pj_mix"] == "0" and N["fine_over"] == "0"
+sci = lambda s: "$" + s.split("e")[0] + "\\times10^{" + s.split("e")[1] + "}$"
+N["tol_dev"], N["tol_dev4"] = sci(N["tol_dev"]), sci(N["tol_dev4"])
+N["tab_tol"] = table(["Tolerance, Pa", "Iterations per step", "J2601 fill: $T_{hot}$, °C", "Least-$e_{st}$ design: $T_{hot}$, °C", "$T_{hot}^{weak}$, °C", "$e_{st}$, kWh/kg"],
+                     [(("%g" % r[0]), f(r[5], 2), f(r[2], 5), f(r[7], 5), f(r[8], 5), f(r[9], 5)) for r in tl_])
+if "gens160" in nck:
+    Fg = nck["gens160"]["F"]
+    tgg = np.linspace(max(F1[:, 0].min(), Fg[:, 0].min()), 420.0, 200)
+    dg = envelope(Fg, tgg) / envelope(F1, tgg) - 1
+    N.update(g160_lo=f(100 * np.nanmin(dg), 1), g160_hi=f(100 * np.nanmax(dg), 1), g160_abs=f(100 * np.nanmax(np.abs(dg)), 1), g160_t=f(Fg[:, 0].min(), 0),
+             g160_lean=f(100 * (1 - Fg[Fg[:, 0] <= r0["t"] + 1e-9, 1].min() / r0["e_station"]), 1))
+# validation metrics, calibration fills and independent fills kept apart (Table 3)
+val_rows = spl["val"]["rows"]
+ev_all = np.asarray(spl["val"]["Tu"]) - np.array([r[5] for r in val_rows])
+ix72 = [i for i, r in enumerate(val_rows) if r[2] > 70]
+blank = lambda label: (label, "", "", "", "", "", "")
+N["tab_val"] = table(
+    ["Quantity (source)", "n", "Bias", "MAE", "RMSE", "Max", "Unit"],
+    [blank("*Calibration fills (29 L)*"),
+     mrow("Boss maximum, fitted ([A11] Table 1)", val["tab_cal"]["m_boss"]),
+     mrow("TC-5 at end of fill, not fitted", vc["m_TC5"]),
+     blank("*Independent fills*"),
+     mrow("TC-5 at end of fill, 29 L ([A11] Tables 1 to 3)", vv["m_TC5"]),
+     mrow("same, without one fill (see text)", vx),
+     mrow("same, fills to 72 MPa", gv["to72"]),
+     mrow("Outer wall maximum, same fills", vv["m_top"]),
+     mrow("Boss maximum, same fills", vv["m_boss"]),
+     mrow("History, gas at 20 °C ([A13] Fig. 11a)", h["amb"]["m"]),
+     mrow("History, gas at −30 °C ([A13] Fig. 11a)", h["pre"]["m"]),
+     mrow("Final state of charge, precooled ([A13] Table 8)", t8["m"], "% points"),
+     mrow("Final mean temperature, precooled", t8T["m"]),
+     ("TC2 at end of fill, 244 L ([@kuroki23])", 2, "", "", "", f(max(abs(e) for e in err244), 1), "K")],
+    align=["l", "r", "r", "r", "r", "r", "l"])
+N["tab_val_full"] = table(
+    ["Quantity (source)", "n", "Bias", "MAE", "RMSE", "Max", "Unit"],
+    [blank("*Calibration fills (29 L tank)*"),
+     mrow("Boss maximum, four fills of position A: fitted, gives $A_{boss}$ ([A11] Table 1)", val["tab_cal"]["m_boss"]),
+     ("Zone temperature difference at the end, fill of [A11] Fig. 5: fitted, gives $\\beta$", 1, sg(h["fig5"]["dT_end"] - 3.0, 1), "", "", "", "K"),
+     mrow("TC-5 at end of fill, the five calibration fills (not fitted)", vc["m_TC5"]),
+     mrow("Gas temperature history, thermocouples TC-1 to TC-6, fill of [A11] Fig. 5 (not fitted)", h["fig5"]["m"]),
+     blank("*Independent validation fills*"),
+     mrow("TC-5 at end of fill, 29 L tank, gas at 20 °C ([A11] Tables 1 to 3)", vv["m_TC5"]),
+     mrow("same, without the fill from 2.23 to 29.72 MPa in 5.17 min", vx),
+     mrow("same, fills to 72 MPa", gv["to72"]),
+     mrow("same, fills from 15 MPa to 69 MPa", gv["from15"]),
+     mrow("same, fills to 30 MPa", gv["to30"]),
+     ("same, single linear ramp assumed", spl["n_val"], sg(o5("single linear ramp")["bias"], 1), "", f(o5("single linear ramp")["rmse"], 1), "", "K"),
+     mrow("Outer wall surface, maximum, same fills", vv["m_top"]),
+     mrow("Boss, maximum, same fills", vv["m_boss"]),
+     ("Final tank-average temperature, 12 repeated fills ([A13] Table 7)", 1, sg(rp["T_end"] - 86.9, 1), "", "", "", "K"),
+     ("Final temperature, 19 L tank, 350 cycles ([A13] Table 6)", 1, sg(c19["T_end"] - 83.1, 1), "", "", "", "K"),
+     mrow("Tank-average temperature history, gas at 20 °C ([A13] Fig. 11a)", h["amb"]["m"]),
+     mrow("Tank-average temperature history, gas at −30 °C ([A13] Fig. 11a)", h["pre"]["m"]),
+     mrow("Pressure history, both fills of [A13] Fig. 11a (imposed)", hP, "MPa"),
+     mrow("Final state of charge, six precooled fills ([A13] Table 8)", t8["m"], "% points"),
+     mrow("Final mean temperature of the same fills, from pressure and state of charge", t8T["m"]),
+     ("TC2 at end of fill, 244 L tank, two precooled fills ([@kuroki23])", 2, "", "", "", f(max(abs(e) for e in err244), 1), "K"),
+     blank("*All 23 tabulated fills of the 29 L tank (calibration and independent together)*"),
+     mrow("TC-5 at end of fill", ts["m_TC5"]),
+     mrow("TC-5 at end of fill, boss heat sink removed", val["tab_noboss"]["m_TC5"])],
+    align=["l", "r", "r", "r", "r", "r", "l"])
+N["tab_bounds"] = table(
+    ["Data set (independent fills)", "n", "Bias, K", "Range, K", "Use in this work"],
+    [("29 L, gas at 20 °C, TC-5 (upper zone)", len(ev_all), sg(ev_all.mean(), 1), f"{sg(ev_all.min(), 1)} to {sg(ev_all.max(), 1)}", "model conservative on average"),
+     ("same, without the fill discussed in Section S3.2", len(ev_all) - 1, sg(np.sort(ev_all)[1:].mean(), 1), f"{sg(np.sort(ev_all)[1], 1)} to {sg(ev_all.max(), 1)}", "error range of the local temperature"),
+     ("29 L, fills to 72 MPa, TC-5", len(ix72), sg(ev_all[ix72].mean(), 1), f"{sg(ev_all[ix72].min(), 1)} to {sg(ev_all[ix72].max(), 1)}", "closest to a full vehicle fill"),
+     ("29 L, precooled, mean temperature implied by $P$ and SOC", len(e8), sg(e8.mean(), 1), f"{sg(e8.min(), 1)} to {sg(e8.max(), 1)}", "error measure for precooled fills"),
+     ("29 L, precooled history, end of fill (figure)", 1, N["pre_end"], "", "inlet history uncertain, not used"),
+     ("29 L, histories, first 50 s", 2, "", f"up to {sg(max(early('amb'), early('fig5')), 1)} (20 °C gas)", "not active: maximum at end of fill"),
+     ("244 L, TC2, inlet at reported minimum", 2, "", f"{sg(err244[0], 1)}, {sg(err244[2], 1)}", "extrapolation check"),
+     ("244 L, TC2, inlet 10 K warmer", 2, "", f"{sg(err244[1], 1)}, {sg(err244[3], 1)}", "extrapolation check")],
+    align=["l", "r", "r", "l", "l"])
+N.update(reg_inside=str(int(reg["inside"].sum())), kn_soak_ex=f(kn["tank and gas 20 K above ambient"]["lean"]["T_weak"] - 85.0, 1))
+N.update(reg_margin=f(85.0 - max(v["Tmax"].max() for v in frs.values()), 3), v72_lo=sg(ev_all[ix72].min(), 1), v72_hi=sg(ev_all[ix72].max(), 1))
+# summary of the checks (Table 5)
+lw0 = chk(robC["lean"])
+slope_T_pre = (ofs[5.0]["lean"]["T_weak"] - ofs[0.0]["lean"]["T_weak"]) / 5.0
+N.update(rob_lean_weak=f(lw0, 1), sp_lo=f(e8.min() / slope_T_pre, 0), sp_hi=f(e8.max() / slope_T_pre, 0),
+         bound_span=f(max(float(f(bde(m), 1)) for m in bb) - min(float(f(bde(m), 1)) for m in bb), 1))
+dash = "–"
+N["tab_checks"] = table(
+    ["Assumption", "Variation", "$T_{hot}^{weak}$, °C", "Saving, %"],
+    [("Level of the mixing bound", "4.5 to 12 K", "85.0 (constraint)", f"{N['b45_de']} to {N['b12_de']}"),
+     ("Constraint at one point", f"{N['reg_points']} points of the region", f"at most {N['rob_lean_weak']}", dash),
+     ("Range of $\\beta$", "0.10 on the 6 K bound", N["ext10"], dash),
+     ("Upper-zone volume fraction", "0.3 to 0.7", f"{N['phi_lo']} to {N['phi_hi']}", dash),
+     ("Precooler capacity", "45 kW", N["pc45_lean"], dash),
+     ("Precooler response", "10 s, warm start", N["lagw10"], dash),
+     ("Tank state not known", "10 K above ambient", N["kn_soak10"], dash),
+     ("Injector diameter", "10 mm", N["d10"], dash),
+     ("Compressor efficiency", "0.50 to 0.80", dash, f"{N['cmp50']} to {N['cmp80']}"),
+     ("Auxiliary electricity", "0.5 kWh/kg", dash, N["cmp_aux05"])],
+    align=["l", "l", "l", "l"])
+import numba as _nb, CoolProp as _cp, platform as _pf
+N.update(v_py=_pf.python_version().rsplit(".", 1)[0], v_numba=_nb.__version__, v_coolprop=_cp.__version__)
+# slope of the station electricity with the set point at the J2601 ramp rate (from the envelope maps)
+mp = L("maps")[25.0]
+jr = int(np.argmin(np.abs(mp["r"] - 18.5)))
+slope_e = -np.polyfit(mp["tp"], mp["Z"][:, jr, 2], 1)[0]                      # kWh/kg less for each kelvin of warmer set point
+slope_T = (ofs[5.0]["lean"]["T_weak"] - ofs[0.0]["lean"]["T_weak"]) / 5.0
+N.update(de_dT=f(1000 * slope_e, 0), bias_e_lo=f(100 * slope_e * e8.min() / slope_T / r0["e_station"], 1),
+         bias_e_hi=f(100 * slope_e * e8.max() / slope_T / r0["e_station"], 1))
+
 json.dump({k: v for k, v in N.items() if not k.startswith("tab_")}, open(os.path.join(RES, "numbers.json"), "w"), indent=1, ensure_ascii=False)
 
 # ---- fill the template ----------------------------------------------------------------------------------------------------
 body = open(os.path.join(HERE, "manuscript_template.md"), encoding="utf-8").read()
+sup_src = open(os.path.join(HERE, "supplement_template.md"), encoding="utf-8").read()
+# supplementary sections, tables and figures are numbered in the order in which the supplement defines them:
+# "# {S:key}. Title", "**Table {T:key}.**" and "![Fig. {F:key}." define a number, every other {S:..}, {T:..}, {F:..} refers to it
+labels = {}
+for kind, pat in (("S", r"^# \{S:(\w+)\}\."), ("T", r"\*\*Table \{T:(\w+)\}\.\*\*"), ("F", r"!\[Fig\. \{F:(\w+)\}\.")):
+    for i, m in enumerate(re.finditer(pat, sup_src, re.M)):
+        assert (kind, m.group(1)) not in labels, m.group(1)
+        labels[(kind, m.group(1))] = "S%d" % (i + 1)
+
+
+def resolve(txt):
+    def one(m):
+        assert (m.group(1), m.group(2)) in labels, m.group(0)
+        return labels[(m.group(1), m.group(2))]
+    return re.sub(r"\{([STF]):(\w+)\}", one, txt)
+
+
+body = resolve(body)
 missing = set(re.findall(r"<<(\w+)>>", body)) - set(N)
 assert not missing, missing
 for k, v in N.items():
@@ -326,7 +597,7 @@ open(os.path.join(HERE, "manuscript.md"), "w", encoding="utf-8").write(md_core)
 print("references:", len(order), "unused:", sorted(set(refs) - set(order)))
 
 # supplementary material: same numbers, its own reference list in order of first citation
-sup = open(os.path.join(HERE, "supplement_template.md"), encoding="utf-8").read()
+sup = resolve(sup_src)
 for k, v in N.items():
     sup = sup.replace("<<" + k + ">>", v)
 assert not re.findall(r"<<(\w+)>>", sup), re.findall(r"<<(\w+)>>", sup)
@@ -484,6 +755,7 @@ def tex_inline(s):
             continue
         p = p.replace("&", "\\&").replace("%", "\\%").replace("#", "\\#").replace("_", "\\_")
         p = re.sub(r"\*\*(.+?)\*\*", r"\\textbf{\1}", p)
+        p = re.sub(r"(?<!\*)\*([^*]+?)\*(?!\*)", r"\\textit{\1}", p)
         p = re.sub(r"(https?://\S+)", lambda m: "\\url{" + m.group(1) + "}", p)
         p = p.replace("\x00", "\\$")
         out.append(p)
