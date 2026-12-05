@@ -98,3 +98,29 @@ def test_reference_design_is_feasible_and_optimiser_improves_it():
     r = op.nsga2(base, pop=24, gens=6, seed=3)
     assert len(r["F"]) >= 3 and np.all(r["G"] <= 1e-9)
     assert r["F"][:, 0].min() < f[0]
+
+
+def test_pressure_projection_converges_and_tolerance_does_not_matter():
+    o = Fill().run()
+    assert o.proj_iter_max <= 4 and o.proj_residual_max < 1.0          # secant iteration reaches the 1 Pa tolerance
+    assert o.mix_limited_steps == 0                                     # the limiter on the mixing exchange is not reached
+    tight = Fill(tol_P=1e-3).run()
+    assert abs(tight.T_hot - o.T_hot) < 1e-5 and tight.t_fill == o.t_fill
+
+
+def test_precooler_response_is_off_by_default_and_a_warm_start_raises_the_temperature():
+    base = Fill()
+    o = base.run()
+    same = replace(base, control=replace(base.control, tau_pc=0.0, pc_warm_start=True)).run()
+    assert same.T_hot == o.T_hot                                        # no response time: the precooler is ideal
+    warm = replace(base, control=replace(base.control, tau_pc=10.0, pc_warm_start=True)).run()
+    cold = replace(base, control=replace(base.control, tau_pc=10.0)).run()
+    assert warm.T_hot > o.T_hot + 1.0 and cold.T_hot < o.T_hot + 0.1
+    assert o.t_pc_capacity > 0.0 and replace(base, control=replace(base.control, Q_max=1e12)).run().t_pc_capacity == 0.0
+
+
+def test_weakest_plausible_mixing_is_the_worst_point_checked_for_the_baseline():
+    base = Fill()
+    star = op.apply(op.low_mixing(base, op.MIX_DATA), op.REFERENCE).run().T_hot
+    for b, r in ((0.15, 5.0), (0.5, 2.08), (1.0, 10.0)):                # stronger mixing than the constrained pair
+        assert op.apply(op.low_mixing(base, dict(beta=b, Ri_c=r)), op.REFERENCE).run().T_hot < star

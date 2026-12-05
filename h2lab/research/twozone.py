@@ -65,6 +65,21 @@ Numerical method
     between the zones at the donor enthalpy (secant iteration, tolerance
     1 Pa). The method is first order in the time step; the step-size study
     in the manuscript reports the measured convergence.
+
+Precooler
+    Ideal up to its capacity by default: the gas leaves at the set point
+    unless the heat rate would exceed Q_max. With Control.tau_pc > 0 the
+    delivered temperature follows that ideal outlet temperature with a
+    first-order response, started cold (at the set point) or, with
+    pc_warm_start, at ambient temperature. This option is used only for the
+    precooler study in paper/run_checks.py.
+
+Diagnostics
+    Every fill returns the number of secant iterations of the pressure
+    projection, the largest pressure difference left after a step, the
+    number of steps in which the mixing limiter acted, the time for which
+    the precooler ran at its capacity and the delivered temperature above
+    the set point.
 """
 
 from __future__ import annotations
@@ -85,15 +100,16 @@ NSER = 16                # number of stored time-series channels
 
 
 @njit(cache=True)
-def _equalise(tab, mu, Uu, ml, Ul, Vu, Vl, Tu, Tl):
-    """Move mass between the zones at the donor enthalpy until the two pressures are equal."""
+def _equalise(tab, mu, Uu, ml, Ul, Vu, Vl, Tu, Tl, tol):
+    """Move mass between the zones at the donor enthalpy until the two pressures differ by less than tol (Pa).
+    Returns the new state, the mass moved, the number of secant iterations and the remaining pressure difference."""
     Tu = T_rhou(tab, mu / Vu, Uu / mu, Tu)
     Tl = T_rhou(tab, ml / Vl, Ul / ml, Tl)
     Pu = P_rhoT(tab, mu / Vu, Tu)
     Pl = P_rhoT(tab, ml / Vl, Tl)
     f0 = Pu - Pl
-    if abs(f0) < 1.0:
-        return mu, Uu, ml, Ul, Tu, Tl, 0.5 * (Pu + Pl), 0.0
+    if abs(f0) < tol:
+        return mu, Uu, ml, Ul, Tu, Tl, 0.5 * (Pu + Pl), 0.0, 0, abs(f0)
     if f0 < 0.0:      # lower zone at higher pressure: flow from l to u at h_l
         hd = Ul / ml + Pl * Vl / ml
     else:
@@ -101,7 +117,10 @@ def _equalise(tab, mu, Uu, ml, Ul, Vu, Vl, Tu, Tl):
     d0 = 0.0
     d1 = -f0 / (1.4 * Pu / mu + 1.4 * Pl / ml)
     P = 0.5 * (Pu + Pl)
+    nit = 0
+    f1 = f0
     for _ in range(12):
+        nit += 1
         a, b, c, e = mu + d1, Uu + d1 * hd, ml - d1, Ul - d1 * hd
         Tu = T_rhou(tab, a / Vu, b / a, Tu)
         Tl = T_rhou(tab, c / Vl, e / c, Tl)
@@ -109,11 +128,11 @@ def _equalise(tab, mu, Uu, ml, Ul, Vu, Vl, Tu, Tl):
         Pl = P_rhoT(tab, c / Vl, Tl)
         f1 = Pu - Pl
         P = 0.5 * (Pu + Pl)
-        if abs(f1) < 1.0 or f1 == f0:
+        if abs(f1) < tol or f1 == f0:
             break
         d2 = d1 - f1 * (d1 - d0) / (f1 - f0)
         d0, f0, d1 = d1, f1, d2
-    return mu + d1, Uu + d1 * hd, ml - d1, Ul - d1 * hd, Tu, Tl, P, d1
+    return mu + d1, Uu + d1 * hd, ml - d1, Ul - d1 * hd, Tu, Tl, P, d1, nit, abs(f1)
 
 
 @njit(cache=True)
@@ -137,8 +156,10 @@ def _simulate(tab, tk, wdx, wk, wrc, sdx, sk, src, bV, bP0, ct, cop, dt, ndec, n
     V, D, L, d_inj, A_w, phi, chi, beta, Ri_c, f_h, h_out, T_amb, T_g0, P0, T_w0 = tk[:15]
     bank_T0, supply_T, inlet_mode = tk[15], tk[16], tk[17]
     A_boss, t_hold = tk[18], tk[19]
+    tol_P = tk[20]
     (r1, r2, xi_b, Kp, Ki, flow_lim, CdA, P_cap, soc_tgt, P_stop, t_max, dsw1, dsw2,
      Tpc_a, Tpc_b, Q_max, pc_on, P_ref, pinch, eta_ref_drive) = ct[:20]
+    tau_pc, pc_warm = ct[20], ct[21]     # precooler response time (0: ideal) and warm start (1: block at ambient)
     cop_T0, cop_dT = cop[0], cop[1]
     ncop = cop.shape[0] - 2
     N = wdx.shape[0]
@@ -210,6 +231,10 @@ def _simulate(tab, tk, wdx, wk, wrc, sdx, sk, src, bV, bP0, ct, cop, dt, ndec, n
     t_fill = 0.0
     Tout_max, Tboss_max = T_w0, T_w0
     fin = np.zeros(6)
+    # diagnostics: pressure projection, mixing limiter and precooler
+    it_sum, it_max, n_proj, res_max, n_mixcap = 0.0, 0.0, 0.0, 0.0, 0.0
+    t_qcap, E_short, dTdel_max, dTdel_sum = 0.0, 0.0, 0.0, 0.0
+    T_lag, lag_on = T_amb, False
 
     while True:
         # ---- store ----------------------------------------------------------------------------
@@ -307,8 +332,23 @@ def _simulate(tab, tk, wdx, wk, wrc, sdx, sk, src, bV, bP0, ct, cop, dt, ndec, n
                 if h_in > h_set:
                     Qpc = mdot * (h_in - h_set)
                     if Qpc > Q_max:
+                        t_qcap += dt
+                        E_short += (Qpc - Q_max) * dt
                         Qpc = Q_max
                     h_in = h_in - Qpc / mdot
+                    if tau_pc > 0.0:
+                        # heat exchanger with thermal mass: the delivered temperature follows the ideal outlet
+                        # temperature with a first-order response of time constant tau_pc
+                        T_id = T_Ph(tab, P, h_in, T_del)
+                        if not lag_on:
+                            T_lag = T_amb if pc_warm > 0.5 else T_id
+                            lag_on = True
+                        T_lag += min(1.0, dt / tau_pc) * (T_id - T_lag)
+                        h_lag = h_PT(tab, P, T_lag)
+                        if h_lag > hb_flow:
+                            h_lag = hb_flow
+                        h_in = h_lag
+                        Qpc = mdot * (hb_flow - h_in)
                     jc = (T_set - pinch - cop_T0) / cop_dT
                     if jc < 0.0:
                         jc = 0.0
@@ -321,6 +361,10 @@ def _simulate(tab, tk, wdx, wk, wrc, sdx, sk, src, bV, bP0, ct, cop, dt, ndec, n
                 h_in = h_PT(tab, P, supply_T)
             if mdot > 0.0:
                 T_del = T_Ph(tab, P, h_in, T_del)
+                if pc_on > 0.5:
+                    if T_del - T_set > dTdel_max:
+                        dTdel_max = T_del - T_set
+                    dTdel_sum += (T_del - T_set) * mdot * dt
 
         # ---- jet entrainment, Richardson number, mixing exchange -------------------------------
         rho_u, rho_l = mu / Vu, ml / Vl
@@ -345,6 +389,7 @@ def _simulate(tab, tk, wdx, wk, wrc, sdx, sk, src, bV, bP0, ct, cop, dt, ndec, n
             cap = 0.4 * min(mu, ml) / dt
             if mx > cap:
                 mx = cap
+                n_mixcap += 1.0
             Re_d = 4.0 * mdot / (math.pi * d_inj * interp(tab, 4, rho_in, T_del))
         Nu_f = NU_C1 * Re_d ** NU_N1 if Re_d > 0.0 else 0.0
 
@@ -422,7 +467,14 @@ def _simulate(tab, tk, wdx, wk, wrc, sdx, sk, src, bV, bP0, ct, cop, dt, ndec, n
 
         # ---- projection onto equal pressures ------------------------------------------------------
         P_old = P
-        mu, Uu, ml, Ul, Tu, Tl, P, _d = _equalise(tab, mu, Uu, ml, Ul, Vu, Vl, Tu, Tl)
+        mu, Uu, ml, Ul, Tu, Tl, P, _d, nit, pres = _equalise(tab, mu, Uu, ml, Ul, Vu, Vl, Tu, Tl, tol_P)
+        it_sum += nit
+        if nit > it_max:
+            it_max = nit
+        if nit > 0:
+            n_proj += 1.0
+        if pres > res_max:
+            res_max = pres
         if mdot > 1.0e-9:
             est = (P - P_old) / (mdot * dt)
             ref = 1.4 * P / (mu + ml)
@@ -468,7 +520,11 @@ def _simulate(tab, tk, wdx, wk, wrc, sdx, sk, src, bV, bP0, ct, cop, dt, ndec, n
     dU = Uu + Ul - U0
     clos_gas = abs(dU - (H_in - Q_wall)) / max(abs(H_in), 1.0)
     clos_wall = abs((Ew - Ew0) - (Q_wall - Q_out)) / max(abs(Q_wall), 1.0)
-    res = np.zeros(30)
+    res = np.zeros(40)
+    res[24], res[25], res[26], res[27], res[28] = it_sum, it_max, n_proj, res_max, n_mixcap
+    res[29], res[30], res[31] = t_qcap, E_short, dTdel_max
+    res[32] = dTdel_sum / Tdel_w if Tdel_w > 0 else 0.0
+    res[33] = step
     if not holding:
         fin[0], fin[1], fin[2], fin[3], fin[4], fin[5] = t, mu + ml - m0, P, 100.0 * (mu + ml) / V / RHO_FULL, Tu, Tl
     res[0], res[1], res[2], res[3] = fin[0], fin[1], Tu_max, Tl_max
@@ -588,6 +644,8 @@ class Control:
     P_stop: float = 87.5e6      # Pa
     t_max: float = 900.0        # s
     P_ref: float = 70.0e6       # Pa
+    tau_pc: float = 0.0         # s, first-order response time of the delivered temperature (0: the precooler is ideal)
+    pc_warm_start: bool = False # with tau_pc > 0: the heat exchanger starts at ambient temperature instead of cold
 
 
 @dataclass
@@ -645,6 +703,7 @@ class Fill:
     dt: float = 0.05
     store_every: float = 0.5        # s between stored samples
     t_hold: float = 0.0             # s simulated after the end of the fill with the tank closed
+    tol_P: float = 1.0              # Pa, tolerance of the equal-pressure projection
 
     def run(self, tab=None) -> "FillOut":
         tab = table() if tab is None else tab
@@ -657,10 +716,10 @@ class Fill:
                        self.T_amb if s.bank_T is None else s.bank_T,
                        s.inlet_T if s.inlet_T is not None else (0.0 if s.supply_T is None else s.supply_T),
                        2.0 if s.inlet_T is not None else (0.0 if s.supply_T is None else 1.0),
-                       self.tank.boss_area if self.tank.boss_mass > 0 else 0.0, self.t_hold])
+                       self.tank.boss_area if self.tank.boss_mass > 0 else 0.0, self.t_hold, self.tol_P])
         ct = np.array([k.r1 * 1e6 / 60.0, k.r2 * 1e6 / 60.0, k.xi_b, k.Kp, k.Ki, k.flow_limit, k.CdA, k.P_cap,
                        k.soc_target, k.P_stop, k.t_max, k.dsw1, k.dsw2, k.Tpc_a, k.Tpc_b, k.Q_max,
-                       1.0 if k.precool else 0.0, k.P_ref, s.pinch, 1.0])
+                       1.0 if k.precool else 0.0, k.P_ref, s.pinch, 1.0, k.tau_pc, 1.0 if k.pc_warm_start else 0.0])
         dx, wk, wrc = self.tank.wall.grid(self.dt)
         ndec = max(1, int(round(self.store_every / self.dt)))
         nmax = int((k.t_max + self.t_hold) / self.dt) + 2
@@ -692,6 +751,15 @@ class FillOut:
         self.closure_gas, self.closure_wall = res[14], res[15]
         self.T_del_mean, self.Tu_end, self.Tl_end, self.Ts_max = res[16], res[17], res[18], res[19]
         self.Q_wall, self.Q_boss, self.T_outer_max, self.T_boss_max = res[20], res[21], res[22], res[23]
+        # numerical diagnostics of the equal-pressure projection and the mixing limiter
+        self.steps = int(res[33])
+        self.proj_iter_mean = res[24] / max(res[26], 1.0)   # secant iterations per step that needed a correction
+        self.proj_iter_max = int(res[25])
+        self.proj_residual_max = res[27]                    # Pa, largest pressure difference left after a step
+        self.mix_limited_steps = int(res[28])
+        # precooler: time at capacity, cooling energy not delivered, delivered temperature above the set point
+        self.t_pc_capacity, self.E_pc_short = res[29], res[30]
+        self.dT_del_max, self.dT_del_mean = res[31], res[32]
         self.s = {n: ser[:, i] for i, n in enumerate(SER)}
         self.bank_used = used           # kg drawn from each bank
         self.bank_m_end, self.bank_m0 = bm, bm0
