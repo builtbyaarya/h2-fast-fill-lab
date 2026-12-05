@@ -268,7 +268,7 @@ N["tab_banks"] = table(["Bank", "Initial pressure, MPa", "Pressure after the fil
                        [(nm, f(x["P0"] / 1e6, 1), f(x["P_end"] / 1e6, 1), f(x["m"], 2), f(100 * x["m"] / ene["ref_m"], 1), f(x["w"] / 3.6e6, 3), f(x["w_class"] / 3.6e6, 3)) for nm, x in zip(("Low", "Medium", "High"), bk)])
 s2 = ref["stop70_2stage"]
 N["tab_recon"] = table(["Step", "Compressor, kWh/kg", "Refrigeration, kWh/kg", "Station, kWh/kg"],
-                       [("Earlier single-zone model (Section 7.3): 2 stages, every kilogram compressed to the initial bank pressure, gas-side work", f(cl["e_comp"], 2), f(cl["e_chill"], 2), f(cl["e_comp"] + cl["e_chill"], 2)),
+                       [("Earlier single-zone model: 2 stages, every kilogram compressed to the initial bank pressure, gas-side work", f(cl["e_comp"], 2), f(cl["e_chill"], 2), f(cl["e_comp"] + cl["e_chill"], 2)),
                         ("Same accounting recomputed with the research model", f(s2["e_comp_class"], 2), f(s2["e_ref_shaft"], 2), f(s2["e_comp_class"] + s2["e_ref_shaft"], 2)),
                         ("Delivery pressure follows the bank during refill", f(s2["e_comp_gas"], 2), f(s2["e_ref_shaft"], 2), f(s2["e_comp_gas"] + s2["e_ref_shaft"], 2)),
                         ("5 stages instead of 2", f(s70["e_comp_gas"], 2), f(s70["e_ref_shaft"], 2), f(s70["e_comp_gas"] + s70["e_ref_shaft"], 2)),
@@ -467,7 +467,7 @@ N["tab_val"] = table(
      mrow("History, gas at −30 °C ([A13] Fig. 11a)", h["pre"]["m"]),
      mrow("Final state of charge, precooled ([A13] Table 8)", t8["m"], "% points"),
      mrow("Final mean temperature, precooled", t8T["m"]),
-     ("TC2 at end of fill, 244 L ([@kuroki23])", 2, "", "", "", f(max(abs(e) for e in err244), 1), "K")],
+     ("TC2 at end of fill, 244 L, two inlet cases ([@kuroki23])", 2, f"{sg(min(err244), 1)} to {sg(max(err244), 1)}", "", "", f(max(abs(e) for e in err244), 1), "K")],
     align=["l", "r", "r", "r", "r", "r", "l"])
 N["tab_val_full"] = table(
     ["Quantity (source)", "n", "Bias", "MAE", "RMSE", "Max", "Unit"],
@@ -508,6 +508,8 @@ N["tab_bounds"] = table(
      ("244 L, TC2, inlet at reported minimum", 2, "", f"{sg(err244[0], 1)}, {sg(err244[2], 1)}", "extrapolation check"),
      ("244 L, TC2, inlet 10 K warmer", 2, "", f"{sg(err244[1], 1)}, {sg(err244[3], 1)}", "extrapolation check")],
     align=["l", "r", "r", "l", "l"])
+N.update(nlean_e3=f(nomP["lean"]["e_station"], 3), rlean_e3=f(robP["lean"]["e_station"], 3), rfast_e3=f(robP["fast"]["e_station"], 3), ref_e3=f(r0["e_station"], 3),
+         joint_dt=f(float(N["rfast_dt"]) - float(N["ramp_dt"]), 0), joint_de=f(float(N["int_de"]) - float(N["pre_de"]), 1))
 N.update(reg_inside=str(int(reg["inside"].sum())), kn_soak_ex=f(kn["tank and gas 20 K above ambient"]["lean"]["T_weak"] - 85.0, 1))
 N.update(reg_margin=f(85.0 - max(v["Tmax"].max() for v in frs.values()), 3), v72_lo=sg(ev_all[ix72].min(), 1), v72_hi=sg(ev_all[ix72].max(), 1))
 # summary of the checks (Table 5)
@@ -622,7 +624,7 @@ def build_docx(md_in=None, refs_in=None, out_name="H2 Fast-Fill Lab manuscript.d
     md = re.sub(r"\]\((" + re.escape(FIG) + r"/[\w]+)\)", r"](\1.png)", md)
     md = md.replace("{width=3.3in}", "{width=3.4in}")
     md += "\n\n# References\n\n" + "\n\n".join(f"[{i}] {t}" for i, t in (REFS if refs_in is None else refs_in)) + "\n"
-    md += "" if not ga else ("\n\n# Graphical abstract (optional)\n\n![The two-zone tank model with the 85 °C limit applied to the hotter zone, "
+    md += "" if not ga else ("\n\n# Graphical abstract\n\n![The two-zone tank model with the 85 °C limit applied to the hotter zone, "
            "and the Pareto fronts of fill time and station electricity at 25 °C for the nominal and the robust problem, with the SAE J2601 table fill.]"
            f"({FIG}/graphical_abstract.png){{width=6.5in}}\n")
     src = os.path.join(HERE, "manuscript_docx.md")

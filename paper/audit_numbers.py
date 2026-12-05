@@ -24,7 +24,7 @@ num = lambda s: re.findall(r"(?<![\w.])[−+]?\d+(?:[.,]\d+)?(?![\w])", re.sub(r
 body = part("# 2. System configuration", "# 9. Conclusions")
 allowed = {"70", "85", "0", "25", "40", "141", "10", "5", "2", "3", "4", "1", "12", "4.5", "0.10", "29"}    # conditions, not results
 for name, txt in (("highlights", part("# Highlights", "# Abstract")), ("abstract", part("# Abstract", "**Keywords")),
-                  ("conclusions", part("# 9. Conclusions", "# Acknowledgements"))):
+                  ("conclusions", part("# 9. Conclusions", "# Funding"))):
     for x in num(txt):
         if x not in allowed and not re.search(r"(?<![\d.])" + re.escape(x) + r"(?![\d])", body):
             bad.append("%s: %s does not appear in Sections 2 to 8" % (name, x))
@@ -67,5 +67,5 @@ for f in ("Supplementary material.docx", "H2 Fast-Fill Lab manuscript.docx", "Hi
                 if checks.get(k, N[k]) not in t:
                     bad.append("Highlights.docx: %s missing" % k)
 print("\n".join(bad) if bad else "number audit passed: %d headline numbers, %d summary numbers checked" % (
-    len(checks), sum(len(num(part(a, b))) for a, b in (("# Highlights", "# Abstract"), ("# Abstract", "**Keywords"), ("# 9. Conclusions", "# Acknowledgements")))))
+    len(checks), sum(len(num(part(a, b))) for a, b in (("# Highlights", "# Abstract"), ("# Abstract", "**Keywords"), ("# 9. Conclusions", "# Funding")))))
 sys.exit(1 if bad else 0)

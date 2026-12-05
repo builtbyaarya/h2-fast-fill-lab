@@ -600,8 +600,8 @@ def fig_robust():
         ax.plot(tg, 100 * (er / en - 1), **st[k])
     ax.axhline(0, color=INK, lw=0.6)
     ax.axvline(ref["t"], color=MID, lw=0.6, ls=(0, (1.2, 1.4)))
-    ax.set_ylim(-0.2, 2.0)
-    ax.text(ref["t"] + 4, 1.9, "J2601\nfill time", fontsize=7, va="top")
+    ax.set_ylim(-0.2, 1.2)
+    ax.text(ref["t"] + 4, 1.15, "J2601\nfill time", fontsize=7, va="top")
     ax.set_xlabel("$t_f$ [s]"); ax.set_ylabel("$\\Delta e_{st}$ at equal $t_f$ [%]"); ax.set_xlim(tg[0], tg[-1]); tag(ax, "b")
     # (c) maximum local temperature of the selected designs: nominal mixing and worst plausible weak mixing
     ax = axs[2]
@@ -704,11 +704,14 @@ def fig_effectiveness():
     picks = [None] + [b["subsets"][k]["picks"] for k in ("precooling", "cascade", "ramp")] + [b["robust"]["picks"]]
     x = np.arange(len(keys)); w = 0.34
     for j, (which, hatch, lab) in enumerate((("fast", "", "shortest-time design"), ("lean10", "//////", "least-electricity design"))):
-        hot = [ref["T_hot"] if p is None else p[which]["T_hot"] for p in picks]
-        blk = [ref["T_bulk"] if p is None else p[which]["T_bulk"] for p in picks]
-        xx = x + (j - 0.5) * (w + 0.04)
+        hot = [p[which]["T_hot"] for p in picks[1:]]
+        blk = [p[which]["T_bulk"] for p in picks[1:]]
+        xx = x[1:] + (j - 0.5) * (w + 0.04)
         ax.bar(xx, hot, w, fc="white" if hatch else INK, ec=INK, lw=0.7, hatch=hatch, label=lab)
         ax.plot(xx, blk, "_", ms=9, mew=1.6, color=BRICK, ls="", label="mixed mean $T_{mix}$" if j == 0 else None)
+    # the J2601 fill is one fill, so it gets one bar
+    ax.bar([0], [ref["T_hot"]], w, fc="white", ec=INK, lw=0.7)
+    ax.plot([0], [ref["T_bulk"]], "_", ms=9, mew=1.6, color=BRICK, ls="")
     ax.set_xticks(x); ax.set_xticklabels(labels); ax.set_ylabel("$T_{hot}$ [°C]"); ax.set_ylim(0, 125)
     ax.axhline(85, color=INK, lw=LIMIT_LW, ls=(0, (6, 2)))
     ax.text(-0.5, 86.2, "85 °C", ha="left", va="bottom", fontsize=7.5)
