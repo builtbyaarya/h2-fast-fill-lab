@@ -60,7 +60,8 @@ for n, f in names:
 shutil.copy(os.path.join(FIG, "graphical_abstract.pdf"), os.path.join(out, "Graphical abstract.pdf"))
 pages.append(("Graphical abstract", os.path.join(FIG, "graphical_abstract.pdf")))
 tex = ["\\documentclass[11pt,a4paper]{article}", "\\usepackage[margin=16mm,top=20mm,bottom=20mm]{geometry}", "\\usepackage{graphicx}",
-       "\\usepackage{fontspec}", "\\setmainfont{TeX Gyre Pagella}", "\\setlength{\\parindent}{0pt}", "\\begin{document}"]
+       "\\usepackage{fontspec}", "\\setmainfont{TeX Gyre Pagella}", "\\setlength{\\parindent}{0pt}", "\\usepackage[hidelinks]{hyperref}",
+       "\\hypersetup{pdftitle={Figures and graphical abstract: Hydrogen fast filling at 70 MPa under an experimentally bounded tank-mixing uncertainty: robust optimisation of precooling, cascade switching and pressure-ramp control}, pdfauthor={Aarya Chiripal, Anita Penkova}}", "\\begin{document}"]
 for i, (lab, path) in enumerate(pages):
     tex += ["\\textbf{%s}\\par\\vspace{8mm}" % lab, "\\centerline{\\includegraphics{%s}}" % path, "\\newpage" if i < len(pages) - 1 else ""]
 tex.append("\\end{document}")

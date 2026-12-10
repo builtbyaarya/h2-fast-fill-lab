@@ -270,7 +270,7 @@ def fig_twozone():
     ax.annotate("", (x0, 61.2), (x0 + w, 61.2), arrowprops=dict(arrowstyle="<|-|>", lw=0.5, color=INK, shrinkA=0, shrinkB=0, mutation_scale=5))
     for xx in (x0, x0 + w):
         ax.plot([xx, xx], [y0 + h + t + 1.2, 63.8], color=INK, lw=0.35, zorder=0)
-    ax.text(xt - 1.0, ym - 5.0, "$d$", fontsize=7.5, ha="center", va="center")
+    ax.text(xt - 1.0, ym - 6.2, "$d$", fontsize=7.5, ha="center", va="center")
     ax.plot([xt - 1.0, xt - 1.0], [ym - 3.6, ym - 0.75], color=INK, lw=0.35)
     # section mark for the wall detail
     xa = x0 + 60.0
@@ -299,14 +299,14 @@ def fig_twozone():
     ax.text(wx + wl + wc / 2, wy + wh + 2.4, "composite", ha="center", va="center", fontsize=7.5)
     # boundary conditions
     xg, xr = wx - 4.7, wx + wl + wc + 4.7
-    _arrow(ax, (wx - 8.5, yn), (wx - 0.9, yn), color=BRICK, lw=1.0)
+    _arrow(ax, (wx - 8.5, yn), (wx - 0.45, yn), color=BRICK, lw=1.0)
     _arrow(ax, (wx + wl + wc + 0.3, yn), (wx + wl + wc + 8.5, yn), color=BRICK, lw=1.0)
     for xx, a, b, c in ((xg, "gas", "$T_j$", "$\\alpha_j$"), (xr, "air", "$T_{amb}$", "$\\alpha_{out}$")):
         ax.text(xx, yn + 10.2, a, ha="center", va="center", fontsize=7.5)
         ax.text(xx, yn + 6.6, b, ha="center", va="center", fontsize=7.5)
         ax.text(xx, yn + 2.6, c, ha="center", va="center", fontsize=7.5, color=BRICK)
-    ax.plot(wx, yn, "o", ms=3.4, mfc="white", mec=INK, mew=0.7, zorder=6)
-    ax.text(wx - 0.8, yn - 3.2, "$T_{s,j}$", ha="right", va="center", fontsize=7.5)
+    ax.plot(wx, yn - 5.0, "o", ms=3.4, mfc="white", mec=INK, mew=0.7, zorder=6)
+    ax.text(wx - 1.3, yn - 5.0, "$T_{s,j}$", ha="right", va="center", fontsize=7.5)
     # coordinate through the wall
     ya = wy - 3.4
     _arrow(ax, (wx, ya), (wx + wl + wc, ya), lw=0.6, head=1.8)
@@ -370,7 +370,7 @@ def place_labels(ax, labelled, obstacles=(), avoid=(), boxes=(), fs=6.5):
             if best is not None:
                 placed.append(best[1]); pts.append(tuple(ax.transData.inverted().transform(best[1])))
         if pts:
-            ax.clabel(cs, manual=pts, fmt=fmt, fontsize=fs, inline=True, inline_spacing=2)
+            ax.clabel(cs, manual=pts, fmt=fmt, fontsize=fs, inline=True, inline_spacing=7)
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -407,7 +407,7 @@ def fig_validation():
         ax.plot(h["s"]["t"], h["s"]["P"] / 1e6, color=col, ls=ls, label="model, " + lab)
         ax.plot(h["case"]["tP"], h["case"]["P"], mk, mfc="white", mec=INK, label="measured, " + lab)
     ax.set_xlabel("$t$ [s]"); ax.set_ylabel("$P$ [MPa]"); ax.set_xlim(0, 270); ax.set_ylim(0, 85)
-    ax.legend(loc="upper left", fontsize=7); tag(ax, "d")
+    ax.legend(loc="lower right", fontsize=7, handletextpad=0.8); tag(ax, "d")
     out(fig, "fig03_validation_histories")
 
     fig, axs = plt.subplots(2, 2, figsize=(TWO, 150 * MM))
@@ -431,7 +431,7 @@ def fig_validation():
                 label="calibration fills (ringed)")
         ax.set_xlim(lim); ax.set_ylim(lim); ax.set_aspect("equal")
         ax.set_xlabel("measured " + lab + " [°C]"); ax.set_ylabel("model " + lab + " [°C]"); tag(ax, tg)
-    axs[0, 0].legend(loc="upper left", fontsize=7)
+    axs[0, 0].legend(loc="lower right", fontsize=7)
     ax = axs[1, 1]
     t8 = v["table8_T"]
     lim = (25, 112)
@@ -465,7 +465,7 @@ def fig_reference():
     ax.plot(s["t"], s["P"] / 1e6, color=PETROL)
     for x in tsw:
         for a in axs.flat:
-            a.axvline(x, color=MID, lw=0.6, ls=(0, (1.2, 1.4)))
+            a.axvline(x, color=MID, lw=0.6, ls=(0, (1.2, 1.4)), ymin=(0.40 if a is axs[0, 1] else 0.0))
     edges = [0.0] + tsw + [s["t"][-1]]
     for (a0, a1), lab in zip(zip(edges[:-1], edges[1:]), ("low bank", "medium bank", "high bank")):
         ax.text(0.5 * (a0 + a1), 82, lab, ha="center", fontsize=7)
@@ -477,7 +477,7 @@ def fig_reference():
             markevery=(0.03, 0.12), label="single-zone limit")
     ax.plot(s["t"], s["Ts_u"] - C0, color=INK, ls=(0, (1.2, 1.4)), lw=0.9, marker="o", ms=3.2, mfc=INK, mew=0.7,
             markevery=(0.09, 0.12), label="liner surface, upper")
-    ax.set_ylabel("$T$ [°C]"); ax.set_ylim(0, 95); ax.legend(loc="lower right", fontsize=7); tag(ax, "b")
+    ax.set_ylabel("$T$ [°C]"); ax.set_ylim(0, 95); ax.legend(loc="lower right", fontsize=7, handletextpad=1.0, handlelength=2.8); tag(ax, "b")
     limit(ax, x=s["t"][-1] * 0.03, ha="left")
     ax = axs[1, 0]
     ax.plot(s["t"], s["mdot"] * 1e3, color=PETROL)
@@ -503,7 +503,9 @@ def fig_maps():
         ct = ax.contour(d["r"], d["tp"], d["Z"][:, :, 1], levels=[120, 180, 240, 360], colors=[PETROL], linewidths=0.9,
                         linestyles=[(0, (4, 2))])
         j = ref["j2601"][T]
-        ax.plot(j["x"][0], -40, marker="*", ms=9, mfc="white", mec=BRICK, mew=1.0, clip_on=False, zorder=5)
+        ax.plot(j["x"][0], -40, marker="*", ms=17, mfc="white", mec="white", mew=1.5, zorder=5)
+        ax.plot(j["x"][0], -40, marker="*", ms=9, mfc="white", mec=BRICK, mew=1.0, zorder=6)
+        ax.set_ylim(-43, 0)
         ax.set_xlabel("$r$ [MPa/min]"); tag(ax, tg)
         ax.text(0.98, 1.02, "$T_{amb}$ = %d °C" % T, transform=ax.transAxes, ha="right", va="bottom", fontsize=8)
         place_labels(ax, [(ct, "%d s"), (cl, "%d")], obstacles=[c85], avoid=[(j["x"][0], -40)])
@@ -521,14 +523,14 @@ def fig_mixing():
     fig, ax = plt.subplots(figsize=(ONE, 70 * MM))
     fig.subplots_adjust(left=0.16, right=0.97, bottom=0.16, top=0.97)
     B, R = np.meshgrid(m["betas"], m["rics"], indexing="ij")
-    cl = ax.contour(R, B, m["spread"], levels=[2, 4, 10, 20, 30], colors=[MID], linewidths=0.6)
+    cl = ax.contour(R, B, m["spread"], levels=[2, 6, 20, 30], colors=[MID], linewidths=0.6)
     cm = ax.contour(R, B, m["spread"], levels=[m["measured"]], colors=[PETROL], linewidths=1.1, linestyles=[(0, (4, 2))])
     cb = ax.contour(R, B, m["spread"], levels=[m["spread_max"]], colors=[INK], linewidths=1.6)
     b, r = m["contour"][0]
     ax.plot(1.0, 0.35, "o", ms=5, mfc="white", mec=INK, mew=0.9, zorder=6)
     ax.plot(r, b, "s", ms=5, mfc=INK, mec=INK, zorder=6)
-    ax.plot(0.1, 0.15, "^", ms=5.5, mfc=BRICK, mec=BRICK, clip_on=False, zorder=6)
-    ax.set_xscale("log"); ax.set_xlim(0.1, 10); ax.set_ylim(0.13, 1.02)
+    ax.plot(0.1, 0.15, "^", ms=5.5, mfc=BRICK, mec=BRICK, zorder=6)
+    ax.set_xscale("log"); ax.set_xlim(0.08, 10); ax.set_ylim(0.09, 1.02)
     ax.set_xticks([0.1, 0.3, 1, 3, 10]); ax.set_xticklabels(["0.1", "0.3", "1", "3", "10"]); ax.minorticks_off()
     ax.set_xlabel("$Ri_c$"); ax.set_ylabel("$\\beta$")
     hs = [Line2D([], [], color=PETROL, lw=1.1, ls=(0, (4, 2))), Line2D([], [], color=INK, lw=1.6),
@@ -545,25 +547,31 @@ def fig_region():
     """Maximum local temperature of the robust least-electricity design over the closure parameters, with the plausible
     region, the points at which every robust design was checked and the constrained pair."""
     g = load("robust_region")
-    fig, ax = plt.subplots(figsize=(ONE, 78 * MM))
-    fig.subplots_adjust(left=0.16, right=0.97, bottom=0.16, top=0.85)
+    fig, axs = plt.subplots(1, 2, figsize=(TWO, 74 * MM), sharey=True)
+    fig.subplots_adjust(left=0.075, right=0.985, bottom=0.16, top=0.85, wspace=0.10)
     B, R = np.meshgrid(g["betas"], g["rics"], indexing="ij")
     T = g["maps"]["lean"]
-    cl = ax.contour(R, B, T, levels=[83.5, 84, 84.5, 86, 90, 100], colors=[MID], linewidths=0.6)
-    cb = ax.contour(R, B, g["spread"], levels=[g["bound"]], colors=[INK], linewidths=1.6)
-    ins = g["inside"]
-    ax.plot(R[ins], B[ins], ".", ms=2.2, color=PETROL, zorder=4)
-    cx = np.array(g["contour"])
-    ax.plot(cx[:, 1], cx[:, 0], ".", ms=2.2, color=PETROL, zorder=5)
     b, r = g["contour"][0]
-    ax.plot(r, b, "s", ms=5, mfc=INK, mec=INK, zorder=6, clip_on=False)
-    ax.set_xscale("log"); ax.set_xlim(0.1, 10); ax.set_ylim(0.13, 1.02)
-    ax.set_xticks([0.1, 0.3, 1, 3, 10]); ax.set_xticklabels(["0.1", "0.3", "1", "3", "10"]); ax.minorticks_off()
-    ax.set_xlabel("$Ri_c$"); ax.set_ylabel("$\\beta$")
-    hs = [Line2D([], [], color=INK, lw=1.6), Line2D([], [], color=MID, lw=0.6), Line2D([], [], ls="", marker=".", ms=4, color=PETROL),
-          Line2D([], [], ls="", marker="s", ms=5, mfc=INK, mec=INK)]
-    leg = ax.legend(hs, ["plausible bound, %.0f K" % g["bound"], "$T_{hot}$ of the design", "points checked", "constrained pair"],
-                    loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2, fontsize=7, borderaxespad=0.2, frameon=False)
+    ax = axs[0]
+    cl = ax.contour(R, B, T, levels=[84, 86, 90, 100], colors=[MID], linewidths=0.6)
+    cb = ax.contour(R, B, g["spread"], levels=[g["bound"]], colors=[INK], linewidths=1.6)
+    ax.plot(r, b, "s", ms=5, mfc=INK, mec=INK, zorder=6)
+    ax.set_ylabel("$\\beta$"); tag(ax, "a")
+    ax2 = axs[1]
+    ins = g["inside"]
+    # points strictly inside the region; the points on the bound itself are described in the caption
+    ax2.contour(R, B, g["spread"], levels=[g["bound"]], colors=[INK], linewidths=1.6)
+    far = g["spread"] < 0.93 * g["bound"]
+    ax2.plot(R[ins & far], B[ins & far], ".", ms=2.2, color=PETROL, zorder=4)
+    tag(ax2, "b")
+    for a_ in axs:
+        a_.set_xscale("log"); a_.set_xlim(0.08, 10); a_.set_ylim(0.09, 1.04)
+        a_.set_xticks([0.1, 0.3, 1, 3, 10]); a_.set_xticklabels(["0.1", "0.3", "1", "3", "10"]); a_.minorticks_off()
+        a_.set_xlabel("$Ri_c$")
+    hs = [Line2D([], [], color=INK, lw=1.6), Line2D([], [], color=MID, lw=0.6), Line2D([], [], ls="", marker="s", ms=5, mfc=INK, mec=INK),
+          Line2D([], [], ls="", marker=".", ms=4, color=PETROL)]
+    fig.legend(hs, ["plausible bound, %.0f K" % g["bound"], "(a) $T_{hot}$ of the design", "(a) constrained pair", "(b) points checked"],
+               loc="upper center", ncol=4, fontsize=7, frameon=False)
     place_labels(ax, [(cl, "%g °C")], obstacles=[cb], avoid=[(r, b)])
     out(fig, "fig13_region")
 
@@ -590,7 +598,7 @@ def fig_robust():
     Fb = b["box"]["F"]; ib = int(np.argmax(Fb[:, 0]))
     ax.plot(Fb[ib, 0], Fb[ib, 1], "|", ms=8, mew=1.3, color=BRICK)
     ax.annotate("box corner:\nno feasible fill\nbeyond %.0f s" % Fb[ib, 0], (Fb[ib, 0], Fb[ib, 1]), xytext=(262, 2.36), fontsize=7,
-                color=BRICK, arrowprops=dict(arrowstyle="-", lw=0.5, color=BRICK))
+                color=BRICK, arrowprops=dict(arrowstyle="-", lw=0.5, color=BRICK, shrinkB=6, shrinkA=3))
     ax.set_xlabel("$t_f$ [s]"); ax.set_ylabel("$e_{st}$ [kWh/kg]"); ax.set_xlim(100, 420); tag(ax, "a")
     # (b) penalty of robustness: extra electricity at equal fill time, robust minus nominal
     ax = axs[1]
@@ -606,9 +614,8 @@ def fig_robust():
         ax.plot(tg, 100 * (er / en - 1), **st[k])
     ax.axhline(0, color=INK, lw=0.6)
     ax.axvline(ref["t"], color=MID, lw=0.6, ls=(0, (1.2, 1.4)))
-    ax.set_ylim(-0.2, 1.2)
-    ax.text(ref["t"] + 4, 1.15, "J2601\nfill time", fontsize=7, va="top")
-    ax.set_xlabel("$t_f$ [s]"); ax.set_ylabel("$\\Delta e_{st}$ at equal $t_f$ [%]"); ax.set_xlim(tg[0], tg[-1]); tag(ax, "b")
+    ax.text(ref["t"] + 9, 1.15, "J2601\nfill time", fontsize=7, va="top")
+    ax.set_xlabel("$t_f$ [s]"); ax.set_ylabel("$\\Delta e_{st}$ at equal $t_f$ [%]"); ax.set_xlim(tg[0] - 22, tg[-1]); ax.set_ylim(-0.35, 1.2); tag(ax, "b")
     # (c) maximum local temperature of the selected designs: nominal mixing and worst plausible weak mixing
     ax = axs[2]
     names = [("fast", "shortest"), ("knee", "compromise"), ("lean", "least $e_{st}$")]
@@ -693,16 +700,29 @@ def fig_effectiveness():
     for key, s_, lab in sty:
         F = b["subsets"][key]["front"]["F"]
         if key == "cascade":
-            o_ = np.argsort(F[:, 0])
-            ax.plot(F[o_, 0], F[o_, 1], marker="s", ms=2.6, mfc=s_["color"], mec=s_["color"], zorder=6, label=lab, **s_)
+            # all bank-switching fills end at the J2601 fill time: a vertical segment through the J2601 fill, shown enlarged in the inset
+            o_ = np.argsort(F[:, 0]); Fc = F[o_]
+            ax.plot(Fc[:, 0], Fc[:, 1], zorder=6, **s_)
         else:
             _front(ax, F, s_, lab)
         if len(F) == 1:
             ax.plot(F[:, 0], F[:, 1], "o", ms=3.5, color=s_["color"], zorder=6)
     _front(ax, b["robust"]["F"], dict(color=INK, ls="-", lw=1.3), "integrated")
-    ax.plot(ref["t"], ref["e_station"], "*", ms=10, mfc="none", mec=INK, mew=1.0, ls="", label="J2601 table fill", zorder=3)
-    ax.set_xlabel("$t_f$ [s]"); ax.set_ylabel("$e_{st}$ [kWh/kg]"); ax.set_xlim(90, 420); tag(ax, "b")
-    ax.legend(loc="upper right", fontsize=7)
+    ax.annotate("J2601 table fill\n(enlarged at right)", (ref["t"], ref["e_station"]), xytext=(150, 2.475), fontsize=7, ha="left", va="bottom",
+                arrowprops=dict(arrowstyle="-|>", lw=0.6, color=INK, shrinkA=2, shrinkB=7, mutation_scale=6))
+    ax.set_xlabel("$t_f$ [s]"); ax.set_ylabel("$e_{st}$ [kWh/kg]"); ax.set_xlim(90, 420); ax.set_ylim(2.24, 2.58); tag(ax, "b")
+    hs = [Line2D([], [], **sty[0][1]), Line2D([], [], marker="s", ms=2.6, mfc=OCHRE, mec=OCHRE, **sty[1][1]), Line2D([], [], **sty[2][1]),
+          Line2D([], [], color=INK, ls="-", lw=1.3), Line2D([], [], ls="", marker="*", ms=8, mfc="none", mec=INK, mew=0.9)]
+    ax.legend(hs, ["precooling only", "bank switching only", "ramp only", "integrated", "J2601 table fill"], loc="upper right", fontsize=7,
+              handletextpad=0.8)
+    ins = ax.inset_axes([0.64, 0.27, 0.26, 0.22])
+    Fu = np.unique(np.round(Fc, 6), axis=0)
+    ins.plot(Fu[:, 0], Fu[:, 1], "s", ms=2.4, mfc=OCHRE, mec=OCHRE, ls="")
+    ins.plot(ref["t"], ref["e_station"], "*", ms=6, mfc="none", mec=INK, mew=0.8, ls="")
+    ins.set_xlim(230.6, 230.9); ins.set_ylim(2.410, 2.465)
+    ins.set_xticks([230.65, 230.85]); ins.set_yticks([2.42, 2.46]); ins.tick_params(labelsize=6, length=2, pad=1.5)
+    for sp in ("top", "right"):
+        ins.spines[sp].set_visible(True)
     # (c) maximum local and mixed-mean temperature of the shortest-time and least-electricity designs
     ax = axs[1, 0]
     keys = ["ref", "precooling", "cascade", "ramp", "all"]
@@ -720,7 +740,8 @@ def fig_effectiveness():
     ax.plot([0], [ref["T_bulk"]], "_", ms=9, mew=1.6, color=BRICK, ls="")
     ax.set_xticks(x); ax.set_xticklabels(labels); ax.set_ylabel("$T_{hot}$ [°C]"); ax.set_ylim(0, 125)
     ax.axhline(85, color=INK, lw=LIMIT_LW, ls=(0, (6, 2)))
-    ax.text(-0.5, 86.2, "85 °C", ha="left", va="bottom", fontsize=7.5)
+    ax.set_xlim(-0.6, len(keys) - 0.4)
+    ax.text(-0.52, 86.2, "85 °C", ha="left", va="bottom", fontsize=7.5)
     ax.legend(loc="upper left", fontsize=7, ncol=2, bbox_to_anchor=(0.0, 1.02), columnspacing=1.0, handlelength=1.6)
     tag(ax, "c")
     # (d) reductions relative to the J2601 fill (robust designs)
@@ -758,12 +779,12 @@ def fig_sobol():
         ST = np.clip(s["ST"][:, j], 0, None); S1 = np.clip(s["S"][:, j], 0, None)
         o = np.argsort(ST)
         y = np.arange(len(names))
-        ax.barh(y, ST[o], 0.62, fc="white", ec=INK, lw=0.7)
-        ax.plot(S1[o], y, "o", ms=3.8, mfc=PETROL, mec=PETROL, ls="")
+        ax.barh(y + 0.19, ST[o], 0.34, fc="white", ec=INK, lw=0.7)
+        ax.barh(y - 0.19, S1[o], 0.34, fc=PETROL, ec=PETROL, lw=0.7)
         ax.set_yticks(y); ax.set_yticklabels([pretty[names[i]] for i in o])
         ax.set_xlim(0, 1); ax.set_xlabel(xl); ax.set_ylim(-0.7, len(names) - 0.3); tag(ax, tg)
         ax.tick_params(axis="y", length=0)
-    hs = [Rectangle((0, 0), 1, 1, fc="white", ec=INK, lw=0.7), Line2D([], [], ls="", marker="o", mfc=PETROL, mec=PETROL)]
+    hs = [Rectangle((0, 0), 1, 1, fc="white", ec=INK, lw=0.7), Rectangle((0, 0), 1, 1, fc=PETROL, ec=PETROL, lw=0.7)]
     axs[0].legend(hs, ["total index $S_T$", "first-order index $S_1$"], loc="lower right", fontsize=7.5)
     out(fig, "fig11_sobol")
 

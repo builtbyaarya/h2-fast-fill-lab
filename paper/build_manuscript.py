@@ -731,7 +731,7 @@ N.update(lag_j_margin=f(85.0 - lag[(30.0, True)]['j2601']['T_weak'], 1), kn_j_ma
          cmp_abs_hi=f(max(r['lean']['d_abs'] for k, r in cr.items() if 'refrigeration' not in k and 'worst' not in k), 2))
 N['cmp_abs_txt'] = ('at ' + N['cmp_abs_lo']) if N['cmp_abs_lo'] == N['cmp_abs_hi'] else ('between %s and %s' % (N['cmp_abs_lo'], N['cmp_abs_hi']))
 N.update(amb_meas_end=f(h['amb']['case']['T'][-1], 1), sb40_e=f(1.5 * 24.0 / kg40, 2), comp_kgh=f(_CS().rated_kg_h, 0), refill_min=f(r0['m'] / _CS().rated_kg_h * 60.0, 1), cmp_cop05=f(cr["refrigeration work x 0.5"]["lean"]["d_rel"], 1))
-dash = "–"
+dash = ""
 chk_rows = [("Level of the mixing bound", "6 to 15 K, designs optimised again", "85.0 (constraint)", f"{min(N['b6_de'], N['b15_de'], key=float)} to {max(N['b6_de'], N['b15_de'], key=float)}"),
             ("same, 12 K designs not optimised again", "15 K", N["bx15_lean"], dash),
             ]
@@ -822,7 +822,7 @@ def word_count(md):
 WORDS = word_count(md_core)
 print("main text words:", WORDS, "(limit 8000)")
 assert WORDS <= 8000, WORDS
-print("references:", len(order), "unused:", sorted(set(refs) - set(order)))
+print("references:", len(order), "cited only in the supplement:", sorted(set(refs) - set(order)))
 
 # supplementary material: same numbers, its own reference list in order of first citation
 sup = resolve(sup_src)
