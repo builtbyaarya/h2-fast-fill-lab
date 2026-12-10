@@ -420,7 +420,7 @@ REFERENCES = [
      "<i>International Journal of Hydrogen Energy</i>, vol. 42, 2017. Limits of −40 to 85 °C, 87.5 MPa and 60 g/s; 18.5 MPa/min ramp example; 129 L tank at 40.2 kg/m³.",
      "https://www.osti.gov/pages/servlets/purl/1389635"),
     ("U.S. Department of Energy, <i>Light Duty Fuel Cell Electric Vehicle Hydrogen Fueling Protocol</i>, overview slides. 85 °C, 87.5 MPa, three-minute ramp, never 100% charge.",
-     "https://www.energy.gov/eere/fuelcells/downloads/light-duty-fuel-cell-electric-vehicle-hydrogen-fueling-protocol"),
+     "https://www.energy.gov/sites/prod/files/2014/03/f10/webinarslides_h2_refueling_protocols_022213.pdf"),
     ("B. Acosta-Iborra, P. Moretto, N. De Miguel, R. Ortiz, F. Harskamp and C. Bonato, 'JRC reference data from experiments of on-board hydrogen tanks fast filling', "
      "<i>5th International Conference on Hydrogen Safety</i>, Brussels, 2013. The 28.9 L Type IV repeatability test used under Accuracy checks.",
      "https://h2tools.org/sites/default/files/2019-08/presentation_111.pdf"),

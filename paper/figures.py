@@ -301,7 +301,7 @@ def fig_twozone():
     xg, xr = wx - 4.7, wx + wl + wc + 4.7
     _arrow(ax, (wx - 8.5, yn), (wx - 0.9, yn), color=BRICK, lw=1.0)
     _arrow(ax, (wx + wl + wc + 0.3, yn), (wx + wl + wc + 8.5, yn), color=BRICK, lw=1.0)
-    for xx, a, b, c in ((xg, "gas", "$T_j$", "$h_j$"), (xr, "air", "$T_{amb}$", "$h_{out}$")):
+    for xx, a, b, c in ((xg, "gas", "$T_j$", "$\\alpha_j$"), (xr, "air", "$T_{amb}$", "$\\alpha_{out}$")):
         ax.text(xx, yn + 10.2, a, ha="center", va="center", fontsize=7.5)
         ax.text(xx, yn + 6.6, b, ha="center", va="center", fontsize=7.5)
         ax.text(xx, yn + 2.6, c, ha="center", va="center", fontsize=7.5, color=BRICK)
@@ -398,6 +398,7 @@ def fig_validation():
     ax.plot(h["s"]["t"], h["s"]["T_u"] - C0, color=BRICK, label="model, upper zone")
     ax.plot(h["s"]["t"], h["s"]["T_l"] - C0, color=PETROL, ls=(0, (5, 2)), label="model, lower zone")
     ax.plot(h["case"]["t"], h["case"]["T"], "s", mfc="white", mec=INK, label="measured, TC-1 to TC-6")
+    ax.text(0.03, 0.96, "calibration fill", transform=ax.transAxes, ha="left", va="top", fontsize=7)
     ax.set_xlabel("$t$ [s]"); ax.set_ylabel("$T$ [°C]"); ax.set_xlim(0, 270); ax.set_ylim(0, 110)
     ax.legend(loc="lower right", fontsize=7); tag(ax, "c")
     ax = axs[1, 1]
@@ -412,6 +413,7 @@ def fig_validation():
     fig, axs = plt.subplots(2, 2, figsize=(TWO, 150 * MM))
     fig.subplots_adjust(left=0.08, right=0.985, bottom=0.07, top=0.95, wspace=0.28, hspace=0.34)
     t = v["tab_two-stage"]; rows = t["rows"]
+    cal_rows = {tuple(r) for r in load("split")["cal"]["rows"]}
     grp = [("fills to 72 MPa", lambda r: r[2] > 70, "o", "white"), ("fills 15 to 69 MPa", lambda r: 14 < r[1] < 16, "s", INK),
            ("fills to 30 MPa", lambda r: r[2] < 31, "^", "white")]
     for ax, key, col, lab, lim, tg in ((axs[0, 0], "Tu", 5, "$T_{TC5}$", (30, 110), "a"),
@@ -423,6 +425,10 @@ def fig_validation():
         for name, sel, mk, fc in grp:
             ix = [i for i, r in enumerate(rows) if sel(r)]
             ax.plot([rows[i][col] for i in ix], [t[key][i] for i in ix], mk, ms=4.5, mfc=fc, mec=INK, mew=0.8, ls="", label=name)
+        # calibration fills (boss area and mixing efficiency) are ringed; all other fills are independent
+        ic = [i for i, r in enumerate(rows) if tuple(r) in cal_rows]
+        ax.plot([rows[i][col] for i in ic], [t[key][i] for i in ic], "o", ms=8.5, mfc="none", mec=BRICK, mew=0.8, ls="",
+                label="calibration fills (ringed)")
         ax.set_xlim(lim); ax.set_ylim(lim); ax.set_aspect("equal")
         ax.set_xlabel("measured " + lab + " [°C]"); ax.set_ylabel("model " + lab + " [°C]"); tag(ax, tg)
     axs[0, 0].legend(loc="upper left", fontsize=7)
@@ -539,8 +545,8 @@ def fig_region():
     """Maximum local temperature of the robust least-electricity design over the closure parameters, with the plausible
     region, the points at which every robust design was checked and the constrained pair."""
     g = load("robust_region")
-    fig, ax = plt.subplots(figsize=(ONE, 70 * MM))
-    fig.subplots_adjust(left=0.16, right=0.97, bottom=0.16, top=0.97)
+    fig, ax = plt.subplots(figsize=(ONE, 78 * MM))
+    fig.subplots_adjust(left=0.16, right=0.97, bottom=0.16, top=0.85)
     B, R = np.meshgrid(g["betas"], g["rics"], indexing="ij")
     T = g["maps"]["lean"]
     cl = ax.contour(R, B, T, levels=[83.5, 84, 84.5, 86, 90, 100], colors=[MID], linewidths=0.6)
@@ -557,8 +563,8 @@ def fig_region():
     hs = [Line2D([], [], color=INK, lw=1.6), Line2D([], [], color=MID, lw=0.6), Line2D([], [], ls="", marker=".", ms=4, color=PETROL),
           Line2D([], [], ls="", marker="s", ms=5, mfc=INK, mec=INK)]
     leg = ax.legend(hs, ["plausible bound, %.0f K" % g["bound"], "$T_{hot}$ of the design", "points checked", "constrained pair"],
-                    loc="upper right", fontsize=7, borderaxespad=0.2, frameon=True, framealpha=1.0, edgecolor="none", facecolor="white")
-    place_labels(ax, [(cl, "%g °C")], obstacles=[cb], avoid=[(r, b)], boxes=[leg])
+                    loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2, fontsize=7, borderaxespad=0.2, frameon=False)
+    place_labels(ax, [(cl, "%g °C")], obstacles=[cb], avoid=[(r, b)])
     out(fig, "fig13_region")
 
 
@@ -577,7 +583,7 @@ def fig_robust():
     st = {"nominal": dict(color=INK, ls="-", lw=1.1),
           "robust": dict(color=PETROL, ls=(0, (5, 2)), lw=1.3),
           "box": dict(color=BRICK, ls=(0, (1.2, 1.4)), lw=1.3)}
-    lab = {"nominal": "nominal mixing", "robust": "robust, data-consistent weak mixing", "box": "robust, box corner"}
+    lab = {"nominal": "nominal, calibrated closure", "robust": "robust, weakest plausible mixing", "box": "robust, box corner"}
     for k in ("nominal", "robust", "box"):
         _front(ax, b[k]["F"], st[k], lab[k])
     ax.plot(ref["t"], ref["e_station"], "*", ms=10, mfc="white", mec=INK, mew=1.0, ls="", label="SAE J2601 table fill")
@@ -624,8 +630,8 @@ def fig_robust():
     hs = [Line2D([], [], **st["nominal"]), Line2D([], [], **st["robust"]), Line2D([], [], **st["box"]),
           Line2D([], [], ls="", marker="*", ms=9, mfc="white", mec=INK),
           Line2D([], [], ls="", marker="o", mfc="white", mec=INK), Line2D([], [], ls="", marker="o", mfc=INK, mec=INK)]
-    fig.legend(hs, ["optimised for nominal mixing", "robust to data-consistent weak mixing", "robust to box-corner mixing",
-                    "SAE J2601 table fill", "(c) evaluated with nominal mixing", "(c) evaluated with weakest plausible mixing"],
+    fig.legend(hs, ["optimised with the calibrated closure", "robust to the weakest plausible mixing", "robust to the box corner",
+                    "SAE J2601 table fill", "(c) evaluated with the calibrated closure", "(c) evaluated with the weakest plausible mixing"],
                loc="lower center", ncol=3, bbox_to_anchor=(0.52, 0.0), fontsize=7.2, columnspacing=1.6)
     out(fig, "fig08_robust")
 
@@ -768,7 +774,7 @@ def fig_energy():
     fig.subplots_adjust(left=0.075, right=0.985, bottom=0.35, top=0.93, wspace=0.28)
     ax = axs[0]
     a2 = r["stop70_2stage"]; a = e["ref"]
-    cols = [("earlier\naccounting", r["class"]["e_comp"], 0.0, r["class"]["e_chill"], 0.0),
+    cols = [("simplified\naccounting", r["class"]["e_comp"], 0.0, r["class"]["e_chill"], 0.0),
             ("2 stages,\nrefill path", a2["e_comp_gas"], a2["e_comp"] - a2["e_comp_gas"], a2["e_ref_shaft"], a2["e_ref"] - a2["e_ref_shaft"]),
             ("5 stages,\nrefill path", a["e_comp_gas"], a["e_comp"] - a["e_comp_gas"], a["e_ref_shaft"], a["e_ref"] - a["e_ref_shaft"])]
     x = np.arange(len(cols)); bot = np.zeros(len(cols))
@@ -807,9 +813,9 @@ def fig_graphical():
     ax0.text(42, ym - 6.5, "lower zone, $T_l$", ha="center", va="center", fontsize=8, zorder=7)
     _arrow(ax0, (0.5, ym), (11 - 3.0 - 1.6, ym), lw=H2_LW, head=2.6)
     ax0.text(39, 58, "two-zone real-gas tank model", ha="center", fontsize=8.5, fontweight="bold")
-    ax0.text(39, 7, "85 °C limit applied to max($T_u$, $T_l$) with the\nweakest mixing the JRC data allow", ha="center", fontsize=7.5, linespacing=1.2)
+    ax0.text(39, 7, "85 °C limit applied to max($T_u$, $T_l$) with the\nweakest mixing the JRC data cannot exclude", ha="center", fontsize=7.5, linespacing=1.2)
     ax = fig.add_axes([0.52, 0.2, 0.46, 0.68])
-    _front(ax, b["nominal"]["F"], dict(color=INK, ls="-"), "nominal mixing")
+    _front(ax, b["nominal"]["F"], dict(color=INK, ls="-"), "calibrated closure")
     _front(ax, b["robust"]["F"], dict(color=PETROL, ls=(0, (5, 2)), lw=1.3), "robust")
     ax.plot(ref["t"], ref["e_station"], "*", ms=10, mfc="white", mec=INK, ls="", label="SAE J2601 table fill")
     ax.set_xlim(90, 420); ax.set_xlabel("$t_f$ [s]"); ax.set_ylabel("$e_{st}$ [kWh/kg]")

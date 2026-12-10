@@ -68,8 +68,8 @@ def hot(base, x, b, r):
 
 # ---------------------------------------------------------------------------------------------------------
 def robust_region():
-    """Is the robust constraint, imposed at one point (beta = 0.15 on the 6 K bound), enough for the whole region
-    {0.15 <= beta <= 1, 0.1 <= Ri_c <= 10, spread of the calibration fill <= 6 K}? Every design of the robust
+    """Is the robust constraint, imposed at one point (beta = 0.15 on the 12 K bound), enough for the whole region
+    {0.15 <= beta <= 1, 0.1 <= Ri_c <= 10, spread of the calibration fill <= 12 K}? Every design of the robust
     fronts is evaluated on a grid over that region and along its boundary."""
     mix, opt = L("mixing"), L("optimise")
     bound = mix["spread_max"]
@@ -77,7 +77,7 @@ def robust_region():
     rics = np.exp(np.linspace(np.log(RIC_LO), np.log(RIC_HI), 25))
     S = np.array([[spread29(b, r) for r in rics] for b in betas])
     inside = S <= bound + 1e-9
-    # boundary of the region: the 6 K contour, sampled densely in beta
+    # boundary of the region: the bound contour, sampled densely in beta
     cb = np.exp(np.linspace(np.log(BETA_LO), np.log(BETA_HI), 25))
     contour = [(float(b), max(ric_on_bound(float(b), bound), RIC_LO)) for b in cb]
     pts = [(float(betas[i]), float(rics[j])) for i in range(len(betas)) for j in range(len(rics)) if inside[i, j]] + contour
@@ -104,7 +104,7 @@ def robust_region():
         d_r = np.diff(M, axis=1)       # increasing Ri_c
         mono[k] = dict(max_rise_with_beta=float(d_b.max()), max_rise_with_ric=float(d_r.max()))
     res["monotone"] = mono
-    # outside the a-priori range: smaller beta on the same 6 K bound
+    # outside the a-priori range: smaller beta on the same bound
     ext = []
     for b in (0.15, 0.12, 0.10, 0.075, 0.05):
         r = ric_on_bound(b, bound)
@@ -140,13 +140,13 @@ def jet_numbers(o):
 
 
 def _bound_fronts(mix, b25, base, x0, fr0):
-    """The robust problem solved again for other values of the spread bound (1.5 to 4 times the measured spread)."""
+    """The robust problem solved again for other values of the spread bound (2 to 5 times the measured spread; 4 is the base)."""
     out = []
-    for mult in (1.5, 2.0, 3.0, 4.0):
+    for mult in (2.0, 3.0, 4.0, 5.0):
         bd = mult * mix["measured"]
         r = ric_on_bound(BETA_LO, bd)
         row = dict(mult=mult, bound=bd, Ri_c=r)
-        if abs(mult - 2.0) < 1e-9:
+        if abs(bd - mix["spread_max"]) < 1e-9:
             fr = b25["robust"]
         else:
             fr = op.nsga2(base, pop=100, gens=80, seed=11, robust=dict(beta=BETA_LO, Ri_c=r), seeds=(x0,))
@@ -520,7 +520,7 @@ def twozone():
 
 
 if __name__ == "__main__":
-    parts = sys.argv[1:] or ["robust_region", "bound", "split", "tank_knowledge", "precooler", "compressor", "numerics", "twozone"]
+    parts = [a for a in sys.argv[1:] if not a.startswith("--")] or ["robust_region", "bound", "split", "tank_knowledge", "precooler", "compressor", "numerics", "twozone"]
     for p in parts:
         t0 = time.time()
         globals()[p]()

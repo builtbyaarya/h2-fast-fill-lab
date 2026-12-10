@@ -233,7 +233,12 @@ def mixing():
     """Weak-mixing cases for the robust optimisation: the (beta, Ri_c) pairs that reproduce the end-of-fill
     thermocouple spread of [A11] Fig. 5 at its plausible upper bound, and the grid behind Fig. 9."""
     import math
-    spread_max = 2.0 * jrc.FIG5["spread_end"]
+    # plausible upper bound of the end-of-fill spread: the measured 3 K plus the limits of error of a difference of two
+    # traces read from the figure (2 + 2 K) and of two thermocouples (2.2 + 2.2 K, [A11]) added linearly (11.4 K), rounded
+    # up to 12 K, four times the measured spread
+    READ_ERR, TC_ERR = 2.0, 2.2
+    spread_max = float(math.ceil(jrc.FIG5["spread_end"] + 2 * READ_ERR + 2 * TC_ERR))
+    assert spread_max == 4.0 * jrc.FIG5["spread_end"]
     def spread(b, r):
         o = jrc.run_history(jrc.FIG5, closure=Closure(beta=b, Ri_c=r))
         return o.Tu_end - o.Tl_end

@@ -23,11 +23,12 @@ Constraints (g <= 0)
     g3  target state of charge not reached (target - final SOC)
     g4  (robust problem only) maximum local gas temperature with weak zone
         mixing - 85 degC. Two weak-mixing cases are used:
-        MIX_DATA  the weakest mixing that is still consistent with the JRC
-                  thermocouple spread: beta at the lower bound of its range
-                  (0.15) and the Ri_c at which the predicted end-of-fill
-                  spread of the [A11] Fig. 5 fill is 6 K, twice the measured
-                  3 K (run_all.mixing() computes it).
+        MIX_DATA  the weakest mixing that the JRC thermocouple spread cannot
+                  exclude: beta at the lower bound of its range (0.15) and the
+                  Ri_c at which the predicted end-of-fill spread of the [A11]
+                  Fig. 5 fill is 12 K, the measured 3 K plus the limits of
+                  error of two read traces and two thermocouples added
+                  linearly (11.4 K, rounded up; run_all.mixing() computes it).
         MIX_BOX   the corner of the a-priori ranges of the sensitivity study
                   (beta = 0.15, Ri_c = 0.1). It predicts a 38 K spread for the
                   same fill, so it is not consistent with the data; it is kept
@@ -58,7 +59,7 @@ LOWER = np.array([5.0, 5.0, 0.15, 0.5, 0.5, -40.0, -40.0])
 UPPER = np.array([40.0, 40.0, 0.85, 20.0, 20.0, 20.0, 20.0])
 T_LIMIT = 273.15 + 85.0
 P_LIMIT = 87.5e6
-MIX_DATA = dict(beta=0.15, Ri_c=2.08)     # weakest mixing consistent with the JRC thermocouple spread
+MIX_DATA = dict(beta=0.15, Ri_c=0.9725)   # weakest mixing the JRC thermocouple spread cannot exclude (12 K bound)
 MIX_BOX = dict(beta=0.15, Ri_c=0.1)       # corner of the sensitivity ranges (not consistent with the data)
 
 # SAE J2601 table-based protocol, H70-T40, 4-7 kg capacity category, with communications, initial pressure 5 MPa.

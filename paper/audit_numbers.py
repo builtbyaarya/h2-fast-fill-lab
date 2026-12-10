@@ -22,7 +22,7 @@ def part(a, b):
 
 num = lambda s: re.findall(r"(?<![\w.])[−+]?\d+(?:[.,]\d+)?(?![\w])", re.sub(r"\$[^$]*\$|\[[\d,–]+\]", " ", s))
 body = part("# 2. System configuration", "# 9. Conclusions")
-allowed = {"70", "85", "0", "25", "40", "141", "10", "5", "2", "3", "4", "1", "12", "4.5", "0.10", "29"}    # conditions, not results
+allowed = {"70", "85", "0", "25", "40", "141", "10", "5", "2", "3", "4", "1", "12", "0.10", "29", "6", "9", "15", "0.50", "0.80"}    # conditions, not results
 for name, txt in (("highlights", part("# Highlights", "# Abstract")), ("abstract", part("# Abstract", "**Keywords")),
                   ("conclusions", part("# 9. Conclusions", "# Funding"))):
     for x in num(txt):
@@ -50,6 +50,31 @@ for k, v in checks.items():
     if v not in md:
         bad.append("%s = %s is not in the manuscript" % (k, v))
 assert max(v["Tmax"].max() for v in L("robust_region")["fronts"].values()) <= 85.0
+
+# 4. every percentage printed next to kWh/kg (or $/kg) values must follow from the printed values themselves
+fl = lambda k: float(N[k].replace("\u2212", "-"))
+dec = lambda k: len(N[k].split(".")[1]) if "." in N[k] else 0
+pairs = [("rlean_de", "rlean_e4", "ref_e4", "saving"), ("nlean_de", "nlean_e4", "ref_e4", "saving"), ("rlean_de2", "rlean_e4", "ref_e4", "saving"),
+         ("nlean_de2", "nlean_e4", "ref_e4", "saving"), ("rfast_de", "rfast_e4", "ref_e4", "more"), ("price_e", "rlean_e4", "nlean_e4", "more"),
+         ("mg2_de", "mg2_e", "ref_e4", "saving"), ("mg5_de", "mg5_e", "ref_e4", "saving"), ("hx_save", "hx_e_lean", "hx_e_j", "saving"),
+         ("rf404_rel", "rf404_d", "rf404_je", "share"), ("cap_ratio", "cap40_3", "ref_cost3", "ratio"),
+         ("rfr_save", "rfr_e4", "ref_e4", "saving"), ("rfn_save", "rfn_e4", "ref_e4", "saving"), ("rfc_pct", "rfr_e4", "rfn_e4", "more")]
+for pk, a_, b_, kind in pairs:
+    if pk not in N:
+        bad.append("numbers.json has no %s" % pk)
+        continue
+    x, y = fl(a_), fl(b_)
+    v = {"saving": 100 * (1 - x / y), "more": 100 * (x / y - 1), "share": 100 * x / y, "ratio": x / y}[kind]
+    if ("%.*f" % (dec(pk), v)) != ("%.*f" % (dec(pk), fl(pk))):
+        bad.append("%s = %s does not follow from the printed %s = %s and %s = %s (gives %.4f)" % (pk, N[pk], a_, N[a_], b_, N[b_], v))
+    for k in (pk, a_, b_):
+        if not re.search(r"(?<![\d.])" + re.escape(N[k]) + r"(?![\d])", md):
+            bad.append("%s = %s is not printed in the manuscript" % (k, N[k]))
+# 5. the new headline results must appear in the body (Sections 2 to 8)
+for k in ("bound_K", "lw6_n", "lw9_n", "bx15_n", "bx15_over", "b6_de", "b15_de", "pre_end", "pre_max", "pmc_lo", "pmc_hi", "hx_save", "mg2_de", "mg5_de", "rfc_pct", "t8_lo", "t8_max", "cm_rel_lo", "cm_rel_hi",
+          "rf507_rel", "b9_de", "b12_de", "price_e", "rlean_de", "rfast_dt"):
+    if k not in N or not re.search(r"(?<![\d.])" + re.escape(N[k]) + r"(?![\d])", body):
+        bad.append("headline %s = %s is not in Sections 2 to 8" % (k, N.get(k)))
 for f in ("manuscript.md",):
     t = open(os.path.join(HERE, f), encoding="utf-8").read()
     for pat, what in ((r"<<\w+>>", "placeholder"), (r"\{[STF]:\w+\}", "label"), ("—", "em dash")):
@@ -63,7 +88,7 @@ for f in ("Supplementary material.docx", "H2 Fast-Fill Lab manuscript.docx", "Hi
             if re.search(pat, t):
                 bad.append("%s: unresolved %s" % (f, what))
         if f == "Highlights.docx":
-            for k in ("rfast_dt", "price_e", "reg_designs"):
+            for k in ("nom_n_exceed", "rlean_de", "price_e", "reg_designs"):
                 if checks.get(k, N[k]) not in t:
                     bad.append("Highlights.docx: %s missing" % k)
 print("\n".join(bad) if bad else "number audit passed: %d headline numbers, %d summary numbers checked" % (

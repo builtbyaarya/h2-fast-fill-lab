@@ -122,5 +122,29 @@ def test_precooler_response_is_off_by_default_and_a_warm_start_raises_the_temper
 def test_weakest_plausible_mixing_is_the_worst_point_checked_for_the_baseline():
     base = Fill()
     star = op.apply(op.low_mixing(base, op.MIX_DATA), op.REFERENCE).run().T_hot
-    for b, r in ((0.15, 5.0), (0.5, 2.08), (1.0, 10.0)):                # stronger mixing than the constrained pair
+    for b, r in ((0.15, 5.0), (0.5, 2.0), (1.0, 10.0)):                 # stronger mixing than the constrained pair (0.15, 0.9725)
         assert op.apply(op.low_mixing(base, dict(beta=b, Ri_c=r)), op.REFERENCE).run().T_hot < star
+
+
+def test_block_precooler_is_off_by_default():
+    base = Fill()
+    o = base.run()
+    other = replace(base, control=replace(base.control, hx_C=0.0, hx_Q=1.0e3, hx_NTU=1.0, hx_T0=300.0)).run()
+    assert other.T_hot == o.T_hot and other.E_cool == o.E_cool and other.t_fill == o.t_fill
+
+
+def test_block_precooler_conserves_energy():
+    base = Fill()
+    o = replace(base, control=replace(base.control, hx_C=1400.0 * 900.0, hx_Q=13.0e3, hx_NTU=3.0)).run()
+    assert o.complete
+    assert o.closure_gas < 1e-9 and o.closure_wall < 1e-9
+    assert abs(o.bank_used.sum() - o.m_added) / o.m_added < 1e-9
+    assert 0.0 < o.hx_eps_min < 1.0 and o.T_block_max >= base.control.Tpc_a - 1e-9
+
+
+def test_large_cold_block_approaches_delivery_at_the_block_temperature():
+    base = Fill()
+    ideal = replace(base, control=replace(base.control, Q_max=1.0e12)).run()
+    big = replace(base, control=replace(base.control, hx_C=1.0e12, hx_Q=1.0e12, hx_NTU=50.0)).run()
+    assert abs(big.T_hot - ideal.T_hot) < 0.2
+    assert abs(big.T_block_end - base.control.Tpc_a) < 1e-3

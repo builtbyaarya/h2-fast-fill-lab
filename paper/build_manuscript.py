@@ -19,8 +19,8 @@ L = lambda n: pickle.load(open(os.path.join(RES, n + ".pkl"), "rb"))
 num, val, ref, opt, sen, ene, mix = L("numerics"), L("validation"), L("reference"), L("optimise"), L("sensitivity"), L("energy"), L("mixing")
 ada = L("adaptive")
 C0 = 273.15
-TITLE = ("Robust optimisation of precooling, cascade switching and pressure-ramp control for 70 MPa hydrogen refuelling "
-         "with a two-zone real-gas tank model")
+TITLE = ("Hydrogen fast filling at 70 MPa under an experimentally bounded tank-mixing uncertainty: robust optimisation "
+         "of precooling, cascade switching and pressure-ramp control")
 
 
 def f(x, d=1):
@@ -46,7 +46,7 @@ def table(head, rows, align=None):
 N = {}
 # ---- numerics ------------------------------------------------------------------------------------------
 dts = num["dt"]
-N["tab_dt"] = table(["Time step, s", "Fill time, s", "Maximum local temperature, °C", "Hydrogen delivered, kg", "Gas energy balance residual"],
+N["tab_dt"] = table(["Time step, s", "Fill time, s", "Hot-zone temperature, °C", "Hydrogen delivered, kg", "Gas energy balance residual"],
                     [(f(r[0], 5).rstrip("0").rstrip("."), f(r[1], 2), f(r[2], 3), f(r[4], 4), "below $10^{-12}$" if r[6] < 1e-12 else "%.0e" % r[6]) for r in dts])
 N["dt_err"] = f(abs(dts[2][2] - dts[-1][2]), 3)
 N["node_err"] = f(abs(num["nodes"][2][1] - num["nodes"][-1][1]), 2)
@@ -210,7 +210,7 @@ N["late_frac"] = f(max(1.0, np.ceil(100 * (1 - min(fr)))), 0)
 x0 = b["ref_x"]
 def drow(name, x, p, weak):
     xs = [f(v, 1) if i != 2 else f(v, 2) for i, v in enumerate(x)]
-    return (name, *xs, f(p["t"], 0), f(p["e_station"], 2), f(p["c_op"], 2), f(p["T_hot"], 1), f(weak, 1))
+    return (name, *xs, f(p["t"], 0), f(p["e_station"], 4), f(p["c_op"], 2), f(p["T_hot"], 1), f(weak, 1))
 rows = [drow("SAE J2601 table fill", x0, r0, chk(b["ref_check"]))]
 for lab, P, C in (("Nominal, shortest", nomP["fast"], nomC["fast"]), ("Nominal, least $e_{st}$", nomP["lean"], nomC["lean"]),
                   ("Robust, shortest", robP["fast"], robC["fast"]), ("Robust, compromise", robP["knee"], robC["knee"]),
@@ -268,10 +268,11 @@ N["tab_banks"] = table(["Bank", "Initial pressure, MPa", "Pressure after the fil
                        [(nm, f(x["P0"] / 1e6, 1), f(x["P_end"] / 1e6, 1), f(x["m"], 2), f(100 * x["m"] / ene["ref_m"], 1), f(x["w"] / 3.6e6, 3), f(x["w_class"] / 3.6e6, 3)) for nm, x in zip(("Low", "Medium", "High"), bk)])
 s2 = ref["stop70_2stage"]
 N["tab_recon"] = table(["Step", "Compressor, kWh/kg", "Refrigeration, kWh/kg", "Station, kWh/kg"],
-                       [("Earlier single-zone model: 2 stages, every kilogram compressed to the initial bank pressure, gas-side work", f(cl["e_comp"], 2), f(cl["e_chill"], 2), f(cl["e_comp"] + cl["e_chill"], 2)),
-                        ("Same accounting recomputed with the research model", f(s2["e_comp_class"], 2), f(s2["e_ref_shaft"], 2), f(s2["e_comp_class"] + s2["e_ref_shaft"], 2)),
+                       [("Simplified accounting, single-zone model: 2 stages, every kilogram compressed to the initial bank pressure, gas-side work", f(cl["e_comp"], 2), f(cl["e_chill"], 2), f(cl["e_comp"] + cl["e_chill"], 2)),
+                        ("Same accounting with the two-zone model of this work", f(s2["e_comp_class"], 2), f(s2["e_ref_shaft"], 2), f(s2["e_comp_class"] + s2["e_ref_shaft"], 2)),
                         ("Delivery pressure follows the bank during refill", f(s2["e_comp_gas"], 2), f(s2["e_ref_shaft"], 2), f(s2["e_comp_gas"] + s2["e_ref_shaft"], 2)),
-                        ("5 stages instead of 2", f(s70["e_comp_gas"], 2), f(s70["e_ref_shaft"], 2), f(s70["e_comp_gas"] + s70["e_ref_shaft"], 2)),
+                        ("same, with mechanical and motor efficiency (0.95 each) and refrigeration motor 0.90 (Fig. 10a)", f(s2["e_comp"], 2), f(s2["e_ref"], 2), f(s2["e_station"], 2)),
+                        ("5 stages instead of 2 (gas side, shaft work of refrigeration)", f(s70["e_comp_gas"], 2), f(s70["e_ref_shaft"], 2), f(s70["e_comp_gas"] + s70["e_ref_shaft"], 2)),
                         ("Mechanical and motor efficiency (0.95 each); refrigeration motor 0.90", f(s70["e_comp"], 2), f(s70["e_ref"], 2), f(s70["e_station"], 2)),
                         ("Fill continued to 95 % state of charge (J2601 baseline of this paper)", f(a["e_comp"], 2), f(a["e_ref"], 2), f(a["e_station"], 2))])
 u = ene["util"]
@@ -309,7 +310,9 @@ o5 = lambda k: oat[k][2]
 N["tab_oat"] = table(["Change of one input", "Precooled fills: bias of the mean temperature, K", "Range, K", "State of charge bias, % points",
                       "Fills at 20 °C: TC-5 bias, K", "RMSE, K"],
                      [(("As simulated" if k == "base" else k[0].upper() + k[1:]), sg(o8(k)["bias"], 1), f"{sg(o8(k)['lo'], 1)} to {sg(o8(k)['hi'], 1)}",
-                       sg(o8(k)["soc_bias"], 1), sg(o5(k)["bias"], 1) if o5(k) else "", f(o5(k)["rmse"], 1) if o5(k) else "") for k in oat],
+                       sg(o8(k)["soc_bias"], 1), sg(o5(k)["bias"], 1) if o5(k) else "n.a.", f(o5(k)["rmse"], 1) if o5(k) else "n.a.") for k in oat]
+                     + [("All five unpublished inputs sampled together (see text): median bias and 95 % band of the bias",
+                         sg(L("precooled_mc")["p50"], 1), f"{sg(L('precooled_mc')['p025'], 1)} to {sg(L('precooled_mc')['p975'], 1)}", "n.a.", "n.a.", "n.a.")],
                      align=["l", "r", "r", "r", "r", "r"])
 N.update(oat_in5=sg(o8("inlet gas 5 K colder")["bias"], 1), oat_in10=sg(o8("inlet gas 10 K colder")["bias"], 1),
          oat_in_slope=f((o8("inlet gas 5 K warmer")["bias"] - o8("inlet gas 5 K colder")["bias"]) / 10.0, 1),
@@ -329,8 +332,13 @@ N.update(reg_points=str(reg["n_points"]), reg_contour=str(len(reg["contour"])), 
 assert N["reg_over"] == "0" and all(a == (0.15, reg["contour"][0][1]) for v in frs.values() for a in v["arg"])
 assert all(m["max_rise_with_beta"] < 0 and m["max_rise_with_ric"] < 0 for m in reg["monotone"].values())
 ext = {round(r["beta"], 3): r for r in reg["extension"] if "lean" in r}
-N.update(ext12=f(max(ext[0.12]["lean"], ext[0.12]["knee"]), 1), ext10=f(max(ext[0.1]["lean"], ext[0.1]["knee"]), 1),
-         ext075=f(max(ext[0.075]["lean"], ext[0.075]["knee"]), 1), ext075_ric=f(ext[0.075]["Ri_c"], 0), ext10_ric=f(ext[0.1]["Ri_c"], 1))
+_ex = [r for r in reg["extension"] if r["beta"] < 0.15 - 1e-9 and "lean" in r]
+_exn = [r for r in reg["extension"] if r["beta"] < 0.15 - 1e-9 and "lean" not in r]
+N["ext_sentence"] = " ".join(["At $\\beta$ = %s ($Ri_c$ = %s) the compromise and least-electricity designs reach %s °C." % (("%g" % r["beta"]), f(r["Ri_c"], 2), f(max(r["lean"], r["knee"]), 1)) for r in _ex]
+                             + (["For $\\beta$ = %s no value of $Ri_c$ keeps the calibration fill within the bound." % ", ".join("%g" % r["beta"] for r in _exn)] if _exn else []))
+_ext_last = _ex[-1] if _ex else None
+N.update(ext_b=("%g" % _ext_last["beta"]) if _ext_last else "n.a.", ext_T=f(max(_ext_last["lean"], _ext_last["knee"]), 1) if _ext_last else "n.a.")
+N.update(ext10=f(max(ext[0.1]["lean"], ext[0.1]["knee"]), 1) if 0.1 in ext else "n.a.")
 
 # other values of the bound, and the closure applied to other tanks
 bb = {r["mult"]: r for r in bnd["bounds"]}
@@ -338,9 +346,10 @@ bde = lambda m: 100 * (1 - bb[m]["e_lean"] / bb[m]["e_ref"])
 N["tab_bound"] = table(["Bound on the spread, K", "Multiple of the measured 3 K", "$Ri_c^{*}$ at $\\beta$ = 0.15", "J2601 fill, $T_{hot}^{weak}$, °C",
                         "Shortest robust fill, s", "Least $e_{st}$ at the J2601 fill time, kWh/kg", "Reduction against J2601, %"],
                        [(f(r["bound"], 1), f(m, 1), f(r["Ri_c"], 2), f(r["j2601_weak"], 1), f(r["t_fast"], 0), f(r["e_lean"], 3), f(bde(m), 1)) for m, r in sorted(bb.items())])
-N.update(b45_de=f(bde(1.5), 1), b9_de=f(bde(3.0), 1), b12_de=f(bde(4.0), 1), b6_de=f(bde(2.0), 1),
+N.update(b6_de=f(bde(2.0), 1), b9_de=f(bde(3.0), 1), b12_de=f(bde(4.0), 1), b15_de=f(bde(5.0), 1), bound_K=f(mix["spread_max"], 0),
+         bound_mult=f(mix["spread_max"] / mix["measured"], 0), bmin_de=f(min(bde(m) for m in bb), 1), bmax_de=f(max(bde(m) for m in bb), 1), b6_t=f(bb[2.0]["t_fast"], 0), b15_t=f(bb[5.0]["t_fast"], 0),
          b_tfast_lo=f(min(r["t_fast"] for r in bb.values()), 0), b_tfast_hi=f(max(r["t_fast"] for r in bb.values()), 0))
-assert N["b6_de"] == N["rlean_de"]
+assert N["b12_de"] == N["rlean_de"] and abs(mix["spread_max"] - 12.0) < 1e-9
 trows = [r for r in bnd["tanks"] if "244" not in r["name"]]
 N["tab_tanks"] = table(["Tank and condition", "Fill time, s", "Lowest injector velocity, m/s", "Largest $Ri$ (calibrated)", "End-of-fill spread, calibrated closure, K",
                         "End-of-fill spread, weakest plausible mixing, K", "$T_{hot}$, weakest plausible mixing, °C"],
@@ -388,6 +397,7 @@ lim25 = r25[:, 1] > 0.5
 N.update(pc_n_lim=str(int(lim25.sum())), pc_t_lim=f(r25[lim25][:, 0].max(), 0), pc_share=f(100 * (r25[:, 1] / r25[:, 0]).max(), 0),
          pc_fast_tcap=f(capd[60.0]["fast"]["t_cap"], 0), pc_dT_mean=f(r25[:, 4].max(), 1), pc_peak_ideal=f(r25[:, 6].max(), 0),
          pc_lean_peak=f(robP["lean"]["Qpc_max"], 0), pc_knee_peak=f(robP["knee"]["Qpc_max"], 0),
+         pc_lk_peak=f(max(robP["lean"]["Qpc_max"], robP["knee"]["Qpc_max"]), 0),
          pc40_share=f(100 * (r40[:, 1] / r40[:, 0]).max(), 0), pc40_dT=f(r40[:, 4].max(), 1), pc40_peak=f(r40[:, 6].max(), 0), pc0_peak=f(r0_[:, 6].max(), 0),
          pc45_lean=f(capd[45.0]["lean"]["T_weak"], 1), pc45_knee=f(capd[45.0]["knee"]["T_weak"], 1), pc45_fast_t=f(capd[45.0]["fast"]["t"], 0),
          pc45_fast_T=f(capd[45.0]["fast"]["T_weak"], 1), pc30_fast_T=f(capd[30.0]["fast"]["T_weak"], 1), pc30_lean=f(capd[30.0]["lean"]["T_weak"], 1),
@@ -398,11 +408,12 @@ N.update(pc_n_lim=str(int(lim25.sum())), pc_t_lim=f(r25[lim25][:, 0].max(), 0), 
          ofs_slope=f((ofs[5.0]["lean"]["T_weak"] - ofs[0.0]["lean"]["T_weak"]) / 5.0, 1), ofs1=f(ofs[1.0]["lean"]["T_weak"], 1))
 qs = [15.0, 20.0, 30.0, 45.0, 60.0, 90.0, 1e9]
 N["tab_pc_cap"] = table(["Capacity, kW", "J2601: $T$", "Shortest: $t_f$", "$T$", "$t_{cap}$", "Compromise: $T$", "$t_{cap}$", "Least $e_{st}$: $T$", "$t_{cap}$"],
-                        [("unlimited" if q > 1e6 else f(q, 0), f(capd[q]["j2601"]["T_weak"], 1), f(capd[q]["fast"]["t"], 0), f(capd[q]["fast"]["T_weak"], 1), f(capd[q]["fast"]["t_cap"], 0),
+                        [("unlimited" if q > 1e6 else f(q, 0), f(capd[q]["j2601"]["T_weak"], 1), (f(capd[q]["fast"]["t"], 0) if capd[q]["fast"]["t"] < 899.0 else "not completed"), f(capd[q]["fast"]["T_weak"], 1), f(capd[q]["fast"]["t_cap"], 0),
                           f(capd[q]["knee"]["T_weak"], 1), f(capd[q]["knee"]["t_cap"], 0), f(capd[q]["lean"]["T_weak"], 1), f(capd[q]["lean"]["t_cap"], 0)) for q in qs])
 N["tab_pc_lag"] = table(["$\\tau$, s", "Start", "Time to −33 °C, s", "J2601", "Shortest", "Compromise", "Least $e_{st}$"],
                         [(f(k[0], 0), "ideal" if k[0] == 0 else ("warm" if k[1] else "cold"), "" if not k[1] else f(r["t_window"], 0),
-                          *[f(r[d]["T_weak"], 1) for d in ("j2601", "fast", "knee", "lean")]) for k, r in lag.items()])
+                          *[f(r[d]["T_weak"], 1) for d in ("j2601", "fast", "knee", "lean")]) for k, r in lag.items()],
+                        align=["r", "l", "r", "r", "r", "r", "r"])
 
 # compressor, intercooling, auxiliary power
 cr = {r["name"]: r for r in cmp_["rows"]}
@@ -467,7 +478,8 @@ N["tab_val"] = table(
      mrow("History, gas at −30 °C ([A13] Fig. 11a)", h["pre"]["m"]),
      mrow("Final state of charge, precooled ([A13] Table 8)", t8["m"], "% points"),
      mrow("Final mean temperature, precooled", t8T["m"]),
-     ("TC2 at end of fill, 244 L, two inlet cases ([@kuroki23])", 2, f"{sg(min(err244), 1)} to {sg(max(err244), 1)}", "", "", f(max(abs(e) for e in err244), 1), "K")],
+     ("TC2 at end of fill, 244 L, two fills with two inlet cases each ([@kuroki23])", len(err244), sg(np.mean(err244), 1), f(np.mean(np.abs(err244)), 1),
+      f(np.sqrt(np.mean(np.square(err244))), 1), f(max(abs(e) for e in err244), 1), "K")],
     align=["l", "r", "r", "r", "r", "r", "l"])
 N["tab_val_full"] = table(
     ["Quantity (source)", "n", "Bias", "MAE", "RMSE", "Max", "Unit"],
@@ -492,7 +504,8 @@ N["tab_val_full"] = table(
      mrow("Pressure history, both fills of [A13] Fig. 11a (imposed)", hP, "MPa"),
      mrow("Final state of charge, six precooled fills ([A13] Table 8)", t8["m"], "% points"),
      mrow("Final mean temperature of the same fills, from pressure and state of charge", t8T["m"]),
-     ("TC2 at end of fill, 244 L tank, two precooled fills ([@kuroki23])", 2, "", "", "", f(max(abs(e) for e in err244), 1), "K"),
+     ("TC2 at end of fill, 244 L tank, two precooled fills, two inlet cases each ([@kuroki23])", len(err244), sg(np.mean(err244), 1), f(np.mean(np.abs(err244)), 1),
+      f(np.sqrt(np.mean(np.square(err244))), 1), f(max(abs(e) for e in err244), 1), "K"),
      blank("*All 23 tabulated fills of the 29 L tank (calibration and independent together)*"),
      mrow("TC-5 at end of fill", ts["m_TC5"]),
      mrow("TC-5 at end of fill, boss heat sink removed", val["tab_noboss"]["m_TC5"])],
@@ -518,19 +531,6 @@ slope_T_pre = (ofs[5.0]["lean"]["T_weak"] - ofs[0.0]["lean"]["T_weak"]) / 5.0
 N.update(rob_lean_weak=f(lw0, 1), sp_lo=f(e8.min() / slope_T_pre, 0), sp_hi=f(e8.max() / slope_T_pre, 0),
          bound_span=f(max(float(f(bde(m), 1)) for m in bb) - min(float(f(bde(m), 1)) for m in bb), 1))
 dash = "–"
-N["tab_checks"] = table(
-    ["Assumption", "Variation", "$T_{hot}^{weak}$, °C", "Saving, %"],
-    [("Level of the mixing bound", "4.5 to 12 K", "85.0 (constraint)", f"{N['b45_de']} to {N['b12_de']}"),
-     ("Constraint at one point", f"{N['reg_points']} points of the region", f"at most {N['rob_lean_weak']}", dash),
-     ("Range of $\\beta$", "0.10 on the 6 K bound", N["ext10"], dash),
-     ("Upper-zone volume fraction", "0.3 to 0.7", f"{N['phi_lo']} to {N['phi_hi']}", dash),
-     ("Precooler capacity", "45 kW", N["pc45_lean"], dash),
-     ("Precooler response", "10 s, warm start", N["lagw10"], dash),
-     ("Tank state not known", "10 K above ambient", N["kn_soak10"], dash),
-     ("Injector diameter", "10 mm", N["d10"], dash),
-     ("Compressor efficiency", "0.50 to 0.80", dash, f"{N['cmp50']} to {N['cmp80']}"),
-     ("Auxiliary electricity", "0.5 kWh/kg", dash, N["cmp_aux05"])],
-    align=["l", "l", "l", "l"])
 import numba as _nb, CoolProp as _cp, platform as _pf
 N.update(v_py=_pf.python_version().rsplit(".", 1)[0], v_numba=_nb.__version__, v_coolprop=_cp.__version__)
 # slope of the station electricity with the set point at the J2601 ramp rate (from the envelope maps)
@@ -540,6 +540,215 @@ slope_e = -np.polyfit(mp["tp"], mp["Z"][:, jr, 2], 1)[0]                      # 
 slope_T = (ofs[5.0]["lean"]["T_weak"] - ofs[0.0]["lean"]["T_weak"]) / 5.0
 N.update(de_dT=f(1000 * slope_e, 0), bias_e_lo=f(100 * slope_e * e8.min() / slope_T / r0["e_station"], 1),
          bias_e_hi=f(100 * slope_e * e8.max() / slope_T / r0["e_station"], 1))
+
+# ---- further checks (run_checks2.py) -------------------------------------------------------------------------------------
+# consistent printing of the headline electricity values: four decimals, so that every percentage printed next to them
+# follows from the printed values (checked again in audit_numbers.py)
+N.update(ref_e4=f(r0["e_station"], 4), nlean_e4=f(nomP["lean"]["e_station"], 4), rlean_e4=f(robP["lean"]["e_station"], 4),
+         rfast_e4=f(robP["fast"]["e_station"], 4),
+         nlean_de2=f(red_e(nomP["lean"], r0), 2), rlean_de2=f(red_e(robP["lean"], r0), 2),
+         price_pp=f(red_e(nomP["lean"], r0) - red_e(robP["lean"], r0), 2),
+         ref_cost3=f(r0["c_op"], 3), cap40_3=f(u[i40, 2], 3), cap_ratio=f(u[i40, 2] / r0["c_op"], 2),
+         ref_Tmix=f(r0["T_bulk"], 1))
+assert N["price_e"] == f(100 * (float(N["rlean_e4"]) / float(N["nlean_e4"]) - 1), 1)
+# the J2601 margin under the nominal and under the weakest plausible closure
+jweak = {T: chk(opt[T]["ref_check"]) for T in (0.0, 25.0, 40.0)}
+N.update(jw_lo=f(min(jweak.values()), 1), jw_hi=f(max(jweak.values()), 1))
+N.update(jmargin_w_lo=f(85 - float(N["jw_hi"]), 1), jmargin_w_hi=f(85 - float(N["jw_lo"]), 1))
+# Fig. 8(d) takes the least-electricity design at up to 10 % more time than the J2601 fill, Table S amb at up to the J2601 time
+d8 = {T: (red_e(opt[T]["robust"]["picks"]["lean10"], opt[T]["ref"]), red_e(opt[T]["robust"]["picks"]["lean"], opt[T]["ref"])) for T in (0.0, 25.0, 40.0)}
+same8 = [T for T in d8 if f(d8[T][0], 1) == f(d8[T][1], 1)]
+diff8 = [T for T in d8 if T not in same8]
+_tl = lambda Ts: " and ".join("%s °C" % f(T, 0) for T in Ts)
+N["f8d_note"] = ((("the two agree at %s and " % _tl(same8)) if same8 else "") +
+                 ("differ at " + " and ".join("%s °C (%s against %s %%)" % (f(T, 0), f(d8[T][0], 1), f(d8[T][1], 1)) for T in diff8) if diff8 else "agree at all three temperatures"))
+# wall grid used at the standard step
+from h2lab.research.twozone import Wall as _Wall
+_dx, _kw, _ = _Wall().grid(0.05)
+N.update(n_wall=str(len(_dx)), n_wall_liner=str(int((_kw == _Wall().k_liner).sum())), n_wall_cfrp=str(int((_kw == _Wall().k_cfrp).sum())),
+         n_liner_max=str(_Wall().n_liner), node_lo=str(num["nodes"][0][0]), node_hi=str(num["nodes"][-1][0]),
+         node_a=str(num["nodes"][2][0]))
+assert N["n_wall"] == N["fo_n"]
+# the uncertainty budget of the 6 K bound: reading error of each trace and thermocouple error of each sensor
+READ, TCU, SPREAD = 2.0, 2.2, 3.0          # K: Table S data (figure reading), [A11] (thermocouple), measured spread used
+quad, lin = np.sqrt(2 * READ ** 2 + 2 * TCU ** 2), 2 * READ + 2 * TCU
+N.update(bud_quad=f(quad, 1), bud_quad_tot=f(SPREAD + quad, 1), bud_lin=f(lin, 1), bud_lin_tot=f(SPREAD + lin, 1))
+# the fills designed for the base bound under the closures of the other bounds, and the smaller-bound fronts under the base closure
+bxr = L("bound_cross")
+bx = {r["bound"]: r for r in bxr["rows"]}
+B15 = 5.0 * mix["measured"]
+N.update(bx15_n=str(bx[B15]["n_over"]), bx15_over=f(bx[B15]["over_max"], 1), bx15_lean=f(bx[B15]["lean"], 1), bx15_knee=f(bx[B15]["knee"], 1),
+         bx15_fast=f(bx[B15]["fast"], 1), bx15_j=f(bx[B15]["j2601"], 1), bx_n=str(bx[B15]["n"]))
+assert all(bx[B]["n_over"] == 0 for B in bx if B <= mix["spread_max"] + 1e-9)
+lw = {r["bound"]: r for r in bxr["lower"]}
+N.update(lw6_n=str(lw[6.0]["n_over"]), lw9_n=str(lw[9.0]["n_over"]), lw6_over=f(lw[6.0]["over_max"], 1), lw9_over=f(lw[9.0]["over_max"], 1),
+         lw_n=str(lw[6.0]["n"]))
+N["tab_bxcross"] = table(["Closure ($\\beta$ = 0.15) of the bound", "$Ri_c$", "Designs above 85 °C", "Largest excess, K", "J2601", "Robust, shortest",
+                          "Robust, compromise", "Robust, least $e_{st}$"],
+                         [(f(B, 1) + " K", f(r["Ri_c"], 2), f"{r['n_over']} of {r['n']}", f(max(r["over_max"], 0.0), 1) if r["n_over"] else "none",
+                           f(r["j2601"], 1), f(r["fast"], 1), f(r["knee"], 1), f(r["lean"], 1)) for B, r in sorted(bx.items())])
+# inlet split for all selected designs and ambient temperatures
+chr_ = L("chi")["rows"]
+assert all(r["argmax"] == 0.0 for r in chr_)
+assert all((z == "lower") == (c > 0.5) for r in chr_ for c, z in zip(r["chi"], r["hot_zone"]))
+dn_name = {"j2601": "SAE J2601", "fast": "Robust, shortest", "knee": "Robust, compromise", "lean": "Robust, least $e_{st}$"}
+N["tab_chi"] = table(["$T_{amb}$, °C", "Design"] + [f(c, 2).rstrip("0").rstrip(".") for c in chr_[0]["chi"]],
+                     [(f(r["T_amb"], 0), dn_name[r["design"]], *[f(v, 1) for v in r["T_weak"]]) for r in chr_])
+N.update(chi_cases=str(len(chr_)), chi_vals=str(len(chr_[0]["chi"])))
+# refrigerants
+rfr = {r["name"]: r for r in L("refrigerant")["rows"]}
+rname = {"R134a": "R-134a", "R404A": "R-404A", "R507A": "R-507A", "Propane": "Propane (R-290)", "R1234yf": "R-1234yf"}
+N["tab_refr"] = table(["Refrigerant", "Evaporating pressure at −48 °C, bar", "J2601 fill: $e_{st}$, kWh/kg", "$e_r$, kWh/kg", "Robust least $e_{st}$, kWh/kg",
+                       "Saving, kWh/kg", "Saving, %"],
+                      [(rname[k], f(r["p_evap_j"], 2), f(r["j_e"], 3), f(r["j_er"], 3), f(r["l_e"], 3), f(r["d_abs"], 3), f(r["d_rel"], 1)) for k, r in rfr.items()])
+N.update(rf134_p=f(rfr["R134a"]["p_evap_j"], 2), rf404_p=f(rfr["R404A"]["p_evap_j"], 2), rf507_p=f(rfr["R507A"]["p_evap_j"], 2),
+         rf404_je=f(rfr["R404A"]["j_e"], 3), rf404_d=f(rfr["R404A"]["d_abs"], 4), rf404_rel=f(rfr["R404A"]["d_rel"], 1),
+         rf507_rel=f(rfr["R507A"]["d_rel"], 1), rfpr_d=f(rfr["Propane"]["d_abs"], 3), rfpr_rel=f(rfr["Propane"]["d_rel"], 1),
+         rfyf_d=f(rfr["R1234yf"]["d_abs"], 3), rfyf_rel=f(rfr["R1234yf"]["d_rel"], 1), rf134_d=f(rfr["R134a"]["d_abs"], 3),
+         rf134_rel=f(rfr["R134a"]["d_rel"], 1), rf_max_rel=f(max(r["d_rel"] for r in rfr.values()), 1))
+# compressor efficiency by bank
+cm = L("comp_map")
+bm = cm["bank_mass"]
+N["tab_cmap"] = table(["$\\eta_s$ of the low, medium and high bank", "J2601 fill: $e_{st}$, kWh/kg", "Least $e_{st}$: saving, kWh/kg", "Saving, %",
+                       "Shortest fill: change against J2601, %"],
+                      [(", ".join(f(e, 2) for e in r["etas"]), f(r["e_j"], 3), f(r["lean"]["d_abs"], 3), f(r["lean"]["d_rel"], 1), sg(-r["fast"]["d_rel"], 1))
+                       for r in cm["combos"]])
+N.update(cm_abs_lo=f(cm["lean_abs"][0], 3), cm_abs_hi=f(cm["lean_abs"][1], 3), cm_rel_lo=f(cm["lean_rel"][0], 1), cm_rel_hi=f(cm["lean_rel"][1], 1),
+         cm_fast_less=f(cm["fast_rel"][1], 1), cm_fast_more=f(-cm["fast_rel"][0], 1),
+         bm_j=" / ".join(f(x, 2) for x in bm["j"]), bm_l=" / ".join(f(x, 2) for x in bm["lean"]), bm_f=" / ".join(f(x, 2) for x in bm["fast"]))
+assert cm["fast_rel"][1] > 0 > cm["fast_rel"][0]
+_c05 = [r for r in cm["combos"] if all(abs(e - 0.5) < 1e-9 for e in r["etas"])][0]
+N.update(cm05_abs=f(_c05["lean"]["d_abs"], 3), cm05_rel=f(_c05["lean"]["d_rel"], 1))
+# joint sampling of the unpublished inputs of the precooled fills
+pm = L("precooled_mc")
+N.update(pmc_n=str(pm["n"]), pmc_lo=sg(pm["p025"], 1), pmc_med=sg(pm["p50"], 1), pmc_hi=sg(pm["p975"], 1), pmc_pos=f(100 * pm["frac_pos"], 1),
+         pmc_corr=f(pm["corr"][0], 2))
+# heat exchanger block
+hx = L("hx_block")
+hf = {r["design"]: r for r in hx["follow"]}
+hc = {r["design"]: r for r in hx["const"]}
+hs = {r["name"]: r for r in hx["sens"]}
+hb = {(r["design"], r["Q"]): r for r in hx["b2b"]}
+hi_ = hx["ideal"]
+import CoolProp.CoolProp as _CP
+def _ntu_fac(P, T=250.0):
+    g = lambda q: _CP.PropsSI(q, "P", P, "T", T, "Hydrogen")
+    return (g("L")) ** 0.6 * (1.0 / g("V")) ** 0.4 * (1.0 / g("C")) ** 0.6
+N.update(hx_C=f(hx["C"] / 1e6, 2), hx_Q=f(hx["chiller"] / 1e3, 0), hx_cool_h=f(hx["cooldown_h"], 2),
+         hx_fl_lean=f(hf["lean"]["T_weak"], 1), hx_id_lean=f(hi_["lean"]["T_weak"], 1), hx_rise_max=f(max(r["blk_rise"] for r in hx["follow"]), 1),
+         hx_fl_knee=f(hf["knee"]["T_weak"], 1), hx_fl_fast=f(hf["fast"]["T_weak"], 1), hx_fl_j=f(hf["j2601"]["T_weak"], 1),
+         hx_Tb_lean=f(hc["lean"]["T_block"], 1), hx_Tb_knee=f(hc["knee"]["T_block"], 1), hx_e_lean=f(hc["lean"]["e"], 3), hx_id_e_lean=f(hi_["lean"]["e"], 3),
+         hx_e_knee=f(hc["knee"]["e"], 3), hx_e_j=f(hc["j2601"]["e"], 3), hx_id_e_j=f(hi_["j2601"]["e"], 3),
+         hx_save=f(100 * (1 - hc["lean"]["e"] / hc["j2601"]["e"]), 1), hx_save_abs=f(hc["j2601"]["e"] - hc["lean"]["e"], 3),
+         hx_er_j=f(hc["j2601"]["e_r"], 2), hx_ntu2=f(hs["NTU 2"]["T_weak"], 1), hx_eps2=f(hs["NTU 2"]["eps_min"], 2), hx_ntu5=f(hs["NTU 5"]["T_weak"], 1),
+         hx_eps3=f(hs["base"]["eps_min"], 2), hx_ddel=f(hs["base"]["dT_del_max"], 1), hx_warm5=f(hs["block 5 K warm at the start"]["T_weak"], 1),
+         hx_amb=f(hs["block at ambient at the start"]["T_weak"], 0), hx_500=f(hs["block 500 kg"]["T_weak"], 1), hx_1000=f(hs["block 1000 kg"]["T_weak"], 1),
+         hx_ch20=f(hs["chiller 20 kW"]["T_weak"], 1), hx_ch8=f(hs["chiller 8 kW"]["T_weak"], 1), hx_ch8_rise=f(hs["chiller 8 kW"]["blk_rise"], 1),
+         hx_b2b8_lean=f(hb[("lean", 8e3)]["rise_per_fill"], 1), hx_b2b8_j=f(hb[("j2601", 8e3)]["rise_per_fill"], 1), hx_b2b8_fast=f(hb[("fast", 8e3)]["rise_per_fill"], 1),
+         hx_load_j=f(hb[("j2601", 13e3)]["mean_load_kW"], 1), hx_load_lean=f(hb[("lean", 13e3)]["mean_load_kW"], 1),
+         hx_load_knee=f(hb[("knee", 13e3)]["mean_load_kW"], 1), hx_load_fast=f(hb[("fast", 13e3)]["mean_load_kW"], 1),
+         hx_b2b_fast=f(hb[("fast", 13e3)]["rise_per_fill"], 1), hx_b2b_fast20=f(hb[("fast", 20e3)]["rise_per_fill"], 2),
+         hx_ntu_p10=f(_ntu_fac(10e6) / _ntu_fac(70e6), 2))
+assert hs["base"]["T_weak"] < 85.0 + 1e-3 and hf["lean"]["T_weak"] < 85.0
+hrow = lambda lab, r, ref=None: (lab, f(r["T_weak"], 1), f(r["e"], 3), f(r.get("blk_rise", float("nan")), 1) if "blk_rise" in r else "n.a.",
+                                 f(r["eps_min"], 2) if "eps_min" in r else "n.a.", f(r["dT_del_max"], 1) if "dT_del_max" in r else "n.a.")
+N["tab_hx"] = table(["Case", "$T_{hot}^{weak}$, °C", "$e_{st}$, kWh/kg", "Block warming in the fill, K", "Lowest effectiveness", "Largest $T_{del}-T_{blk}$, K"],
+                    [("*Ideal precooler (Eq. 4)*", "", "", "", "", "")]
+                    + [("   " + dn_name[d].replace("SAE ", ""), f(hi_[d]["T_weak"], 1), f(hi_[d]["e"], 3), "n.a.", "n.a.", "n.a.") for d in ("j2601", "fast", "knee", "lean")]
+                    + [("*Block chilled towards the set-point profile*", "", "", "", "", "")]
+                    + [hrow("   " + dn_name[d].replace("SAE ", ""), hf[d]) for d in ("j2601", "fast", "knee", "lean")]
+                    + [("*One constant block temperature*", "", "", "", "", "")]
+                    + [hrow("   " + dn_name[d].replace("SAE ", "") + (" (−40 °C)" if d in ("j2601", "fast") else " (" + f(hc[d]["T_block"], 1) + " °C)"), hc[d])
+                       for d in ("j2601", "fast", "knee", "lean")]
+                    + [("*Least $e_{st}$ at one block temperature, one change at a time*", "", "", "", "", "")]
+                    + [hrow("   " + {"NTU 2": "NTU 2 instead of 3", "NTU 5": "NTU 5 instead of 3", "block 1000 kg": "block of 1,000 kg",
+                                     "block 500 kg": "block of 500 kg", "chiller 8 kW": "chiller of 8 kW", "chiller 20 kW": "chiller of 20 kW", "chiller 30 kW": "chiller of 30 kW",
+                                     "block 5 K warm at the start": "block 5 K warm at the start", "block at ambient at the start": "block at ambient temperature at the start"}[nm],
+                            hs[nm]) for nm in ("NTU 2", "NTU 5", "block 1000 kg", "block 500 kg", "chiller 8 kW", "chiller 20 kW", "chiller 30 kW",
+                                               "block 5 K warm at the start", "block at ambient at the start")])
+N["tab_hxload"] = table(["Design", "Fill time, s", "Heat removed, kWh", "Mean load over fill and 120 s idle, kW", "Block warming per back-to-back fill, 8 kW, K",
+                         "same, 13 kW, K", "same, 20 kW, K"],
+                        [(dn_name[d].replace("SAE ", "") + ("" if d in ("j2601", "fast") else " (one block temperature)"), f(hc[d]["t"], 0),
+                          f(hb[(d, 13e3)]["E_cool_kWh"], 2), f(hb[(d, 13e3)]["mean_load_kW"], 1),
+                          f(hb[(d, 8e3)]["rise_per_fill"], 2), f(hb[(d, 13e3)]["rise_per_fill"], 2), f(hb[(d, 20e3)]["rise_per_fill"], 2)) for d in ("j2601", "fast", "knee", "lean")])
+# robust optimisation with a temperature margin
+if os.path.exists(os.path.join(RES, "margin.pkl")):
+    mg = L("margin")
+    mrows = {r["margin"]: r for r in mg["rows"]}
+    N["tab_margin"] = table(["Limit used in Eqs. (22) and (24), °C", "Shortest fill, s", "Least $e_{st}$ at the J2601 fill time, kWh/kg", "Reduction against J2601, %"],
+                            [("85 (as designed)", f(robP["fast"]["t"], 0), f(robP["lean"]["e_station"], 4), f(red_e(robP["lean"], r0), 1))]
+                            + [(f(85 - m, 0) + " (margin %s K)" % f(m, 0), f(r["t_fast"], 0), f(r["e_lean"], 4), f(100 * (1 - r["e_lean"] / mg["e_ref"]), 1))
+                               for m, r in sorted(mrows.items())])
+    for m, r in mrows.items():
+        N["mg%d_t" % m] = f(r["t_fast"], 0); N["mg%d_e" % m] = f(r["e_lean"], 4); N["mg%d_de" % m] = f(100 * (1 - r["e_lean"] / mg["e_ref"]), 1)
+    assert abs(mg["e_ref"] - r0["e_station"]) < 1e-9
+    N["mg_n"] = str(len(mrows))
+# monotonicity of the hot-zone temperature in both closure parameters, 60 designs on the full grid
+mo = L("monotone")
+sg4 = lambda x: ("%+.4f" % x).replace("-", "−")
+N.update(mono_n=str(mo["n_designs"]), mono_b=sg4(mo["max_rise_beta"]), mono_r=sg4(mo["max_rise_ric"]),
+         mono_T=", ".join(f(T, 0) for T in sorted({r[0] for r in mo["rows"]})),
+         mono_tol=("%.3f" % (np.ceil(1000 * max(mo["max_rise_beta"], mo["max_rise_ric"], 0.0)) / 1000)))
+assert max(mo["max_rise_beta"], mo["max_rise_ric"]) < 0.001
+N["kn_dT5"] = f(kn["delivery 5 K above the set point"]["lean"]["T_weak"], 1)
+# fill time against the bound on the ramp rate
+rb = L("ramp_bound")
+rbc = {r["r"]: r for r in rb["const"]}
+rbf = {r["rmax"]: r for r in rb["fronts"]}
+N.update(rb40_t=f(rbc[40.0]["t"], 0), rb80_t=f(rbc[80.0]["t"], 0))
+for k in (60.0, 80.0):
+    if k in rbf:
+        N["rbf%d_t" % k] = f(rbf[k]["t_fast"], 1)
+N.update(rbf_Tmax=f(max(r["T_weak"] for r in rbf.values()), 1), rbf_tcap=" and ".join(f(rbf[k]["t_cap"], 0) for k in sorted(rbf)))
+assert all(r["T_weak"] < 85.0 for r in rbf.values()) and abs(max(r["mdot_max"] for r in rbf.values()) - 0.06) < 1e-6
+N["tab_ramp"] = table(["Case", "Fill time, s", "$T_{hot}$, °C", "$T_{hot}^{weak}$, °C", "Peak flow, g/s", "Time at 60 kW, s", "$e_{st}$, kWh/kg"],
+                      [("Single ramp of %s MPa/min, −40 °C" % ("%g" % r["r"]), f(r["t"], 1), f(r["T_nom"], 1), f(r["T_weak"], 1), f(1e3 * r["mdot_max"], 1),
+                        f(r["t_cap"], 1), f(r["e"], 3)) for r in rb["const"]]
+                      + [("Shortest robust fill, ramp bound %s MPa/min" % f(k, 0), f(r["t_fast"], 1), f(r["T_nom"], 1), f(r["T_weak"], 1), f(1e3 * r["mdot_max"], 1),
+                          f(r["t_cap"], 1), f(r["e_fast"], 3)) for k, r in sorted(rbf.items())])
+# deterministic refinement of the least-electricity designs at the J2601 fill time
+if os.path.exists(os.path.join(RES, "refine.pkl")) and "cost_pct" in L("refine"):
+    rf = L("refine")
+    N.update(rfn_e4=f(rf["nominal"]["e"], 4), rfr_e4=f(rf["robust"]["e"], 4), rfn_save=f(rf["nominal"]["saving"], 1), rfr_save=f(rf["robust"]["saving"], 1),
+             rfc_pct=f(rf["cost_pct"], 2), rfc_abs=f(rf["cost_abs"], 4), rfn_weak=f(rf["nominal_weak"], 1))
+    within = abs(rf["cost_pct"]) <= float(N["seed_de"])
+    N["rfc_sentence"] = ("this is below the seed-to-seed spread of the fronts (%s %%), so the optimiser does not resolve the cost." % N["seed_de"] if within else
+                         "this is slightly larger than the %s %% seed-to-seed spread of the fronts, so the cost is about %s %%, of the order of the reproducibility of the optimiser." % (N["seed_de"], N["price_e"]))
+    N["rfc_concl"] = ("below the resolution of the optimiser (at most %s %%)" % N["price_e_max"] if within else
+                      "%s %% of station electricity (refined value)" % N["rfc_pct"])
+    N["tab_refine"] = table(["Problem", "NSGA-II front: $e_{st}$, kWh/kg", "Refined: $e_{st}$, kWh/kg", "Refined: fill time, s", "Reduction against J2601, %"],
+                            [(nm, f(rf[k]["e_ga"], 4), f(rf[k]["e"], 4), f(rf[k]["t"], 1), f(rf[k]["saving"], 2))
+                             for nm, k in (("Nominal closure", "nominal"), ("Robust, Eq. (24)", "robust"))])
+from h2lab.research.station import CompressorSpec as _CS
+# compressor and refrigeration rows of Table 4
+import CoolProp.CoolProp as _CP2
+N.update(lag_j_margin=f(85.0 - lag[(30.0, True)]['j2601']['T_weak'], 1), kn_j_margin=f(85.0 - max(r['j2601']['T_weak'] for r in tkn['rows'][1:] if 'injector' not in r['name']), 1),
+         reg_excess=sci(('%.0e' % max(1e-6, max((v['Tmax'] - v['Tstar']).max() for v in frs.values()))).replace('e-0', 'e-')),
+         b_t_txt=('is the same (%s s)' % N['b6_t']) if N['b6_t'] == N['b15_t'] else ('changes from %s to %s s' % (N['b6_t'], N['b15_t'])),
+         hP_max=f(hP['max'], 1), r134_pr=f(_CP2.PropsSI('P', 'T', C0 + 25.0 + 15.0, 'Q', 1, 'R134a') / _CP2.PropsSI('P', 'T', C0 - 48.0, 'Q', 1, 'R134a'), 0),
+         pre_bias=sg(h['pre']['m']['bias'], 1),
+         cmp_abs_lo=f(min(r['lean']['d_abs'] for k, r in cr.items() if 'refrigeration' not in k and 'worst' not in k), 2),
+         cmp_abs_hi=f(max(r['lean']['d_abs'] for k, r in cr.items() if 'refrigeration' not in k and 'worst' not in k), 2))
+N['cmp_abs_txt'] = ('at ' + N['cmp_abs_lo']) if N['cmp_abs_lo'] == N['cmp_abs_hi'] else ('between %s and %s' % (N['cmp_abs_lo'], N['cmp_abs_hi']))
+N.update(amb_meas_end=f(h['amb']['case']['T'][-1], 1), sb40_e=f(1.5 * 24.0 / kg40, 2), comp_kgh=f(_CS().rated_kg_h, 0), refill_min=f(r0['m'] / _CS().rated_kg_h * 60.0, 1), cmp_cop05=f(cr["refrigeration work x 0.5"]["lean"]["d_rel"], 1))
+dash = "–"
+chk_rows = [("Level of the mixing bound", "6 to 15 K, designs optimised again", "85.0 (constraint)", f"{min(N['b6_de'], N['b15_de'], key=float)} to {max(N['b6_de'], N['b15_de'], key=float)}"),
+            ("same, 12 K designs not optimised again", "15 K", N["bx15_lean"], dash),
+            ]
+if "mg2_de" in N:
+    _ms = [m for m in (2, 5) if "mg%d_de" % m in N]
+    chk_rows.append(("Margin below 85 °C", "; ".join("%d K" % m for m in _ms), "; ".join(f(85.0 - m, 1) for m in _ms) + " (constraint)",
+                     "; ".join(N["mg%d_de" % m] for m in _ms)))
+chk_rows += [("Precooler as a cold block", f"one block temperature, {N['hx_Tb_lean']} °C", f(hs["base"]["T_weak"], 1) + " (chosen)", N["hx_save"]),
+             ("Block effectiveness", "NTU 2 instead of 3", N["hx_ntu2"], dash),
+             ("Block temperature", "5 K warmer at the start", N["hx_warm5"], dash),
+             ("Tank state not known", "10 K above ambient", N["kn_soak10"], dash),
+             ("Compressor efficiency", "0.50 to 0.80", dash, f"{N['cmp50']} to {N['cmp80']}"),
+             ("same, by bank", "0.50 or 0.80 per bank", dash, f"{N['cm_rel_lo']} to {N['cm_rel_hi']}"),
+             ("Auxiliary electricity", "0.5 kWh/kg", dash, N["cmp_aux05"]),
+             ("Refrigeration work", "halved; doubled", dash, f"{N['cmp_cop05']}; {N['cmp_cop2']}"),
+             ("Refrigerant", "five fluids", dash, f"{N['rf134_rel']} to {N['rf_max_rel']}")]
+N["tab_checks"] = table(["Assumption", "Variation", "$T_{hot}^{weak}$, °C", "Saving, %"], chk_rows, align=["l", "l", "l", "l"])
 
 json.dump({k: v for k, v in N.items() if not k.startswith("tab_")}, open(os.path.join(RES, "numbers.json"), "w"), indent=1, ensure_ascii=False)
 
@@ -569,6 +778,7 @@ for k, v in N.items():
     body = body.replace("<<" + k + ">>", v)
 refs = json.load(open(os.path.join(HERE, "references.json"), encoding="utf-8"))
 order = []
+CITE_PREFIX = ""          # "S" in the supplement, so that its reference numbers differ from those of the article
 
 
 def cite(m):
@@ -585,7 +795,8 @@ def cite(m):
         j = i
         while j + 1 < len(out) and out[j + 1] == out[j] + 1:
             j += 1
-        s.append(str(out[i]) if j == i else (f"{out[i]},{out[j]}" if j == i + 1 else f"{out[i]}\u2013{out[j]}"))
+        P_ = CITE_PREFIX
+        s.append(f"{P_}{out[i]}" if j == i else (f"{P_}{out[i]},{P_}{out[j]}" if j == i + 1 else f"{P_}{out[i]}\u2013{P_}{out[j]}"))
         i = j + 1
     return "[" + ",".join(s) + "]"
 
@@ -596,6 +807,21 @@ REFS = [(i + 1, refs[k]) for i, k in enumerate(order)]
 assert "\u2014" not in body, "em dash found"
 md_core = body
 open(os.path.join(HERE, "manuscript.md"), "w", encoding="utf-8").write(md_core)
+
+
+def word_count(md):
+    """Main text as counted against the journal limit: Sections 1 to 9 including tables, without the abstract, figure and
+    table captions, display equations and references."""
+    t = md.split("# 1. Introduction", 1)[1].split("# Funding")[0]
+    t = re.sub(r"!\[.*?\]\(.*?\)\{[^}]*\}", "", t, flags=re.S)
+    t = re.sub(r"\*\*Table \d+\.\*\*[^\n]*", "", t)
+    t = re.sub(r"\$\$.*?\$\$", "", t, flags=re.S)
+    return len([w for w in t.split() if re.search(r"[A-Za-z0-9]", w)])
+
+
+WORDS = word_count(md_core)
+print("main text words:", WORDS, "(limit 8000)")
+assert WORDS <= 8000, WORDS
 print("references:", len(order), "unused:", sorted(set(refs) - set(order)))
 
 # supplementary material: same numbers, its own reference list in order of first citation
@@ -606,8 +832,10 @@ assert not re.findall(r"<<(\w+)>>", sup), re.findall(r"<<(\w+)>>", sup)
 order_main = order
 order = []
 sup = sup.replace("[A11;A13]", "[@a11;@a13]").replace("[A11]", "[@a11]").replace("[A13]", "[@a13]")
+CITE_PREFIX = "S"
 sup = re.sub(r"\[((?:@[\w-]+;?\s*)+)\]", cite, sup)
-SUP_REFS = [(i + 1, refs[k]) for i, k in enumerate(order)]
+CITE_PREFIX = ""
+SUP_REFS = [("S%d" % (i + 1), refs[k]) for i, k in enumerate(order)]
 order = order_main
 assert "\u2014" not in sup, "em dash found"
 
@@ -715,8 +943,16 @@ def build_docx(md_in=None, refs_in=None, out_name="H2 Fast-Fill Lab manuscript.d
                     edges += [("bottom", 8)]
                 if edges:
                     border(c._tc, edges)
+            trPr = row._tr.get_or_add_trPr()
+            trPr.append(OxmlElement("w:cantSplit"))
             if i == 0:
-                trPr = row._tr.get_or_add_trPr(); trPr.append(OxmlElement("w:tblHeader"))
+                trPr.append(OxmlElement("w:tblHeader"))
+                for p_ in row.cells[0].paragraphs:
+                    p_.paragraph_format.keep_with_next = True
+        nxt = t._tbl.getnext()
+        if nxt is not None and nxt.tag == qn("w:p"):
+            from docx.text.paragraph import Paragraph
+            Paragraph(nxt, t._parent).paragraph_format.space_before = Pt(10)
     # double spacing for all text outside tables; captions and references 1.5 is not allowed: keep double
     for p in d.paragraphs:
         pf = p.paragraph_format
@@ -764,11 +1000,11 @@ def tex_inline(s):
     return "".join(out)
 
 
-def tex_table(head, rows, caption):
+def tex_table(head, rows, caption, narrow=False):
     ncol = len(head)
     longest = [max(len(re.sub(r"\$[^$]*\$", "xx", str(r[j]))) for r in [head] + rows) for j in range(ncol)]
     textish = [j for j in range(ncol) if any(re.search(r"[A-Za-z]{3,}", re.sub(r"\$[^$]*\$", "", str(r[j]))) for r in rows)]
-    wide = ncol > 4 or sum(longest) > 70
+    wide = (ncol > 4 or sum(longest) > 70) and not narrow
     env = "table*" if wide else "table"
     size = "\\footnotesize" if ncol <= 8 else "\\scriptsize"
     # a full-width table with short content has room for one-line headers and unwrapped text cells
@@ -823,7 +1059,7 @@ def tex_table(head, rows, caption):
                 return "\\begin{tabular}[b]{@{}%s@{}}%s\\\\ %s\\end{tabular}" % (al, tex_inline(a_), tex_inline(b_))
         return tex_inline(hh)
     head_tex = " & ".join(hcell(j, hh) for j, hh in enumerate(head))
-    lines = [f"\\begin{{{env}}}[!tbp]", "\\centering", size, f"\\caption{{{caption}}}",
+    lines = [f"\\begin{{{env}}}[{'!htbp' if narrow else '!tbp'}]", "\\centering", size, f"\\caption{{{caption}}}",
              (f"\\begin{{tabular*}}{{\\{'textwidth' if wide else 'columnwidth'}}}{{@{{\\extracolsep{{\\fill}}}}{''.join(spec)}@{{}}}}" if use_fill else
               f"\\begin{{tabularx}}{{\\{'textwidth' if wide else 'columnwidth'}}}{{@{{}}{''.join(spec)}@{{}}}}"), "\\toprule",
              head_tex + " \\\\", "\\midrule"]
@@ -865,7 +1101,8 @@ def build_pdf():
         lines = [l for l in m.group(2).strip().splitlines()]
         head = [c.strip() for c in lines[0].strip().strip("|").split("|")]
         rows_ = [[c.strip() for c in l.strip().strip("|").split("|")] for l in lines[2:]]
-        return stash(tex_table(head, rows_, caption))
+        # Table 4 (checks of the assumptions) is set in one column so that it flows with Section 8
+        return stash(tex_table(head, rows_, caption, narrow=False))
     rest = re.sub(r"\n(\*\*Table \d+\.\*\*[^\n]*)\n\n((?:\|[^\n]*\n?)+)", repl_table, rest)
     # figures
     def repl_fig(m):
@@ -893,16 +1130,21 @@ def build_pdf():
     tex_body = re.sub(r"\\label\{[^}]*\}", "", tex_body)
     tex_body = tex_body.replace("\\tightlist\n", "")
     # nomenclature float
-    nom = ["\\begin{table}[!tbp]", "\\scriptsize", "\\caption{\\textbf{Nomenclature}}",
-           "\\begin{tabularx}{\\columnwidth}{@{}l>{\\raggedright\\arraybackslash}X l@{}}", "\\toprule"]
-    for r in nomen_rows:
-        if r[0] == "Subscripts":
-            nom.append("\\midrule")
-            nom.append("\\multicolumn{3}{@{}>{\\raggedright\\arraybackslash}p{\\columnwidth}@{}}{\\textit{Subscripts:} " + tex_inline(r[1]) + "} \\\\")
-        else:
-            nom.append(" & ".join(tex_inline(c) for c in r) + " \\\\")
-    nom += ["\\bottomrule", "\\end{tabularx}", "\\end{table}"]
+    # nomenclature: one full-width float with the symbols in two panels side by side
+    sym = [r for r in nomen_rows if r[0] != "Subscripts"]
+    subs = [r for r in nomen_rows if r[0] == "Subscripts"]
+    half = (len(sym) + 1) // 2
+    left, right = sym[:half], sym[half:] + [["", "", ""]] * (2 * half - len(sym))
+    nom = ["\\begin{table*}[!tbp]", "\\scriptsize", "\\caption{\\textbf{Nomenclature}}",
+           "\\begin{tabularx}{\\textwidth}{@{}l>{\\raggedright\\arraybackslash}X l@{\\hspace{1.5em}}l>{\\raggedright\\arraybackslash}X l@{}}", "\\toprule"]
+    for a_, b_ in zip(left, right):
+        nom.append(" & ".join(tex_inline(c) for c in a_) + " & " + " & ".join(tex_inline(c) for c in b_) + " \\\\")
+    for r in subs:
+        nom.append("\\midrule")
+        nom.append("\\multicolumn{6}{@{}>{\\raggedright\\arraybackslash}p{\\textwidth}@{}}{\\textit{Subscripts:} " + tex_inline(r[1]) + "} \\\\")
+    nom += ["\\bottomrule", "\\end{tabularx}", "\\end{table*}"]
     tex_body = tex_body.replace("\\section{1. Introduction", "\n".join(nom) + "\n\n\\section{1. Introduction", 1)
+    tex_body = tex_body.replace("\\section{9. Conclusions", "\\FloatBarrier\n\\section{9. Conclusions", 1)
     refs_tex = "\n".join(f"\\bibitem{{r{i}}} {tex_inline(t)}" for i, t in REFS)
     hl_tex = "\n".join(f"\\item {tex_inline(x)}" for x in highlights)
     abs_tex = subprocess.run(["pandoc", "-f", "markdown", "-t", "latex", "--wrap=none"], input=abstract.strip(), capture_output=True, text=True, check=True).stdout

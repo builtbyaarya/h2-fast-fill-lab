@@ -71,8 +71,11 @@ Precooler
     unless the heat rate would exceed Q_max. With Control.tau_pc > 0 the
     delivered temperature follows that ideal outlet temperature with a
     first-order response, started cold (at the set point) or, with
-    pc_warm_start, at ambient temperature. This option is used only for the
-    precooler study in paper/run_checks.py.
+    pc_warm_start, at ambient temperature. With Control.hx_C > 0 the precooler
+    is instead a heat exchanger block with thermal mass: the gas is cooled by
+    the block with an effectiveness that depends on flow and pressure, and a
+    chiller of limited capacity cools the block. Both options are used only
+    for the precooler studies in paper/run_checks.py and run_checks2.py.
 
 Diagnostics
     Every fill returns the number of secant iterations of the pressure
@@ -160,6 +163,7 @@ def _simulate(tab, tk, wdx, wk, wrc, sdx, sk, src, bV, bP0, ct, cop, dt, ndec, n
     (r1, r2, xi_b, Kp, Ki, flow_lim, CdA, P_cap, soc_tgt, P_stop, t_max, dsw1, dsw2,
      Tpc_a, Tpc_b, Q_max, pc_on, P_ref, pinch, eta_ref_drive) = ct[:20]
     tau_pc, pc_warm = ct[20], ct[21]     # precooler response time (0: ideal) and warm start (1: block at ambient)
+    hx_C, hx_Q, hx_NTU, hx_dT, hx_T0 = ct[22], ct[23], ct[24], ct[25], ct[26]   # heat exchanger block (hx_C = 0: not used)
     cop_T0, cop_dT = cop[0], cop[1]
     ncop = cop.shape[0] - 2
     N = wdx.shape[0]
@@ -235,6 +239,8 @@ def _simulate(tab, tk, wdx, wk, wrc, sdx, sk, src, bV, bP0, ct, cop, dt, ndec, n
     it_sum, it_max, n_proj, res_max, n_mixcap = 0.0, 0.0, 0.0, 0.0, 0.0
     t_qcap, E_short, dTdel_max, dTdel_sum = 0.0, 0.0, 0.0, 0.0
     T_lag, lag_on = T_amb, False
+    T_blk = hx_T0 if hx_T0 > 0.0 else Tpc_a - hx_dT      # temperature of the heat exchanger block
+    Tblk_max, eps_min, E_gas_blk = T_blk, 1.0, 0.0
 
     while True:
         # ---- store ----------------------------------------------------------------------------
@@ -327,7 +333,50 @@ def _simulate(tab, tk, wdx, wk, wrc, sdx, sk, src, bV, bP0, ct, cop, dt, ndec, n
             h_in = hb_flow
             Qpc = 0.0
             W_ref = 0.0
-            if pc_on > 0.5 and mdot > 0.0:
+            if pc_on > 0.5 and hx_C > 0.0:
+                # Heat exchanger block with thermal mass (Control.hx_C > 0). The gas is cooled by the block with
+                # an effectiveness 1 - exp(-NTU); NTU follows a turbulent tube-flow correlation (Nu ~ Re^0.8 Pr^0.4),
+                # so it changes with the flow and, through the gas properties, with the pressure. The chiller
+                # removes up to hx_Q from the block and holds it hx_dT below the set point.
+                Q_gas = 0.0
+                if mdot > 0.0:
+                    T_v = T_Ph(tab, P, hb_flow, T_amb)
+                    if T_v > T_blk:
+                        T_m = 0.5 * (T_v + T_blk)
+                        rho_m_g = rho_PT(tab, P, T_m)
+                        cp_g = interp(tab, 3, rho_m_g, T_m)
+                        mu_g = interp(tab, 4, rho_m_g, T_m)
+                        lam_g = interp(tab, 5, rho_m_g, T_m)
+                        # reference state of hx_NTU: 60 g/s of hydrogen at 70 MPa and 250 K
+                        ntu = hx_NTU * (lam_g / 0.2355) ** 0.6 * (1.059e-5 / mu_g) ** 0.4 * (14980.0 / cp_g) ** 0.6 \
+                            * (0.060 / mdot) ** 0.2
+                        eps = 1.0 - math.exp(-ntu)
+                        if eps < eps_min:
+                            eps_min = eps
+                        Q_gas = eps * mdot * (hb_flow - h_PT(tab, P, T_blk))
+                        h_in = hb_flow - Q_gas / mdot
+                Qpc = Q_gas
+                T_bt = T_set - hx_dT
+                Q_chill = Q_gas + hx_C * (T_blk - T_bt) / dt
+                if Q_chill < 0.0:
+                    Q_chill = 0.0
+                if Q_chill > hx_Q:
+                    Q_chill = hx_Q
+                    if Q_gas > 0.0:
+                        t_qcap += dt
+                T_blk += (Q_gas - Q_chill) * dt / hx_C
+                if T_blk > Tblk_max:
+                    Tblk_max = T_blk
+                E_gas_blk += Q_gas * dt
+                jc = (T_bt - pinch - cop_T0) / cop_dT
+                if jc < 0.0:
+                    jc = 0.0
+                if jc > ncop - 1.000001:
+                    jc = ncop - 1.000001
+                j0 = int(jc)
+                c = cop[2 + j0] * (1 - (jc - j0)) + cop[3 + j0] * (jc - j0)
+                W_ref = Q_chill / c / eta_ref_drive
+            elif pc_on > 0.5 and mdot > 0.0:
                 h_set = h_PT(tab, P, T_set)
                 if h_in > h_set:
                     Qpc = mdot * (h_in - h_set)
@@ -525,6 +574,7 @@ def _simulate(tab, tk, wdx, wk, wrc, sdx, sk, src, bV, bP0, ct, cop, dt, ndec, n
     res[29], res[30], res[31] = t_qcap, E_short, dTdel_max
     res[32] = dTdel_sum / Tdel_w if Tdel_w > 0 else 0.0
     res[33] = step
+    res[34], res[35], res[36] = T_blk, Tblk_max, eps_min
     if not holding:
         fin[0], fin[1], fin[2], fin[3], fin[4], fin[5] = t, mu + ml - m0, P, 100.0 * (mu + ml) / V / RHO_FULL, Tu, Tl
     res[0], res[1], res[2], res[3] = fin[0], fin[1], Tu_max, Tl_max
@@ -646,6 +696,11 @@ class Control:
     P_ref: float = 70.0e6       # Pa
     tau_pc: float = 0.0         # s, first-order response time of the delivered temperature (0: the precooler is ideal)
     pc_warm_start: bool = False # with tau_pc > 0: the heat exchanger starts at ambient temperature instead of cold
+    hx_C: float = 0.0           # J/K, heat capacity of a heat exchanger block (0: the block model is not used)
+    hx_Q: float = 13.0e3        # W, chiller capacity that cools the block
+    hx_NTU: float = 3.0         # number of transfer units of the gas passage at 60 g/s, 70 MPa and 250 K
+    hx_dT: float = 0.0          # K, the chiller holds the block this far below the set point
+    hx_T0: float = 0.0          # K, block temperature at the start of the fill (0: at its target)
 
 
 @dataclass
@@ -719,7 +774,8 @@ class Fill:
                        self.tank.boss_area if self.tank.boss_mass > 0 else 0.0, self.t_hold, self.tol_P])
         ct = np.array([k.r1 * 1e6 / 60.0, k.r2 * 1e6 / 60.0, k.xi_b, k.Kp, k.Ki, k.flow_limit, k.CdA, k.P_cap,
                        k.soc_target, k.P_stop, k.t_max, k.dsw1, k.dsw2, k.Tpc_a, k.Tpc_b, k.Q_max,
-                       1.0 if k.precool else 0.0, k.P_ref, s.pinch, 1.0, k.tau_pc, 1.0 if k.pc_warm_start else 0.0])
+                       1.0 if k.precool else 0.0, k.P_ref, s.pinch, 1.0, k.tau_pc, 1.0 if k.pc_warm_start else 0.0,
+                       k.hx_C, k.hx_Q, k.hx_NTU, k.hx_dT, k.hx_T0])
         dx, wk, wrc = self.tank.wall.grid(self.dt)
         ndec = max(1, int(round(self.store_every / self.dt)))
         nmax = int((k.t_max + self.t_hold) / self.dt) + 2
@@ -760,6 +816,8 @@ class FillOut:
         # precooler: time at capacity, cooling energy not delivered, delivered temperature above the set point
         self.t_pc_capacity, self.E_pc_short = res[29], res[30]
         self.dT_del_max, self.dT_del_mean = res[31], res[32]
+        # heat exchanger block (only with Control.hx_C > 0): temperature at the end, its maximum, lowest effectiveness
+        self.T_block_end, self.T_block_max, self.hx_eps_min = res[34], res[35], res[36]
         self.s = {n: ser[:, i] for i, n in enumerate(SER)}
         self.bank_used = used           # kg drawn from each bank
         self.bank_m_end, self.bank_m0 = bm, bm0
