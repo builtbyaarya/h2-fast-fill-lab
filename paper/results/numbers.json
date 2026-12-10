@@ -3,7 +3,7 @@
  "node_err": "0.02",
  "tabP": "$5\\times10^{-6}$",
  "tabT": "0.001",
- "ms": "12",
+ "ms": "10",
  "boss_area": "120",
  "boss_rmse": "2.3",
  "beta": "0.35",

@@ -61,10 +61,19 @@ def numerics():
         eP.append(pr.P_rhoT(tab, rho, T) / P - 1)
         eT.append(pr.T_rhou(tab, rho, u, 300.0) - T)
     res["table"] = (float(np.abs(eP).max()), float(np.abs(eT).max()))
-    t0 = time.time()
-    for _ in range(50):
-        base_fill().run()
-    res["ms_per_fill"] = (time.time() - t0) / 50 * 1e3
+    base_fill().run()                      # compile first, so the timing excludes the one-time Numba compilation
+    batches = []
+    for _ in range(7):
+        t0 = time.perf_counter()
+        for _ in range(50):
+            base_fill().run()
+        batches.append((time.perf_counter() - t0) / 50 * 1e3)
+    res["ms_per_fill"] = float(np.median(batches))
+    try:
+        res["cpu"] = [l.split(":", 1)[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")][0]
+    except Exception:
+        import platform
+        res["cpu"] = platform.processor() or "not recorded"
     save("numerics", res)
 
 

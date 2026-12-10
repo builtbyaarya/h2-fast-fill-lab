@@ -257,7 +257,7 @@ N.update(sob_evals=str(sen["evaluations"]), sT_mean=f(sen["mean"][jT], 1), sT_lo
 # ---- energy and cost ----------------------------------------------------------------------------------------------------
 from h2lab.research.station import Economics, capex
 st5 = ene["stages"][5]
-N["tab_stages"] = table(["Stage", "Inlet pressure, MPa", "Outlet pressure, MPa", "Inlet temperature, °C", "Outlet temperature, °C", "Isentropic work, kWh/kg", "Gas-side work, kWh/kg", "Heat to cooler, kWh/kg"],
+N["tab_stages"] = table(["Stage", "Inlet pressure, MPa", "Outlet pressure, MPa", "Inlet temp., °C", "Outlet temp., °C", "Isentropic work, kWh/kg", "Gas-side work, kWh/kg", "Heat to cooler, kWh/kg"],
                         [(r["stage"], f(r["P_in"] / 1e6, 2), f(r["P_out"] / 1e6, 2), f(r["T_in"] - C0, 0), f(r["T_out"] - C0, 0), f(r["w_s"] / 3.6e6, 3), f(r["w"] / 3.6e6, 3), f(r["q_cool"] / 3.6e6, 3)) for r in st5]
                         + [("Sum", "", "", "", "", f(sum(r["w_s"] for r in st5) / 3.6e6, 3), f(sum(r["w"] for r in st5) / 3.6e6, 3), f(sum(r["q_cool"] for r in st5) / 3.6e6, 3))])
 N["tab_nstage"] = table(["Number of stages", "Stage pressure ratio", "Highest discharge temperature, °C", "Gas-side work to 95 MPa, kWh/kg", "Electricity for the J2601 fill, kWh/kg"],
@@ -598,7 +598,7 @@ N.update(chi_cases=str(len(chr_)), chi_vals=str(len(chr_[0]["chi"])))
 # refrigerants
 rfr = {r["name"]: r for r in L("refrigerant")["rows"]}
 rname = {"R134a": "R-134a", "R404A": "R-404A", "R507A": "R-507A", "Propane": "Propane (R-290)", "R1234yf": "R-1234yf"}
-N["tab_refr"] = table(["Refrigerant", "Evaporating pressure at −48 °C, bar", "J2601 fill: $e_{st}$, kWh/kg", "$e_r$, kWh/kg", "Robust least $e_{st}$, kWh/kg",
+N["tab_refr"] = table(["Refrigerant", "Evap. pressure at −48 °C, bar", "J2601 fill: $e_{st}$, kWh/kg", "$e_r$, kWh/kg", "Robust least $e_{st}$, kWh/kg",
                        "Saving, kWh/kg", "Saving, %"],
                       [(rname[k], f(r["p_evap_j"], 2), f(r["j_e"], 3), f(r["j_er"], 3), f(r["l_e"], 3), f(r["d_abs"], 3), f(r["d_rel"], 1)) for k, r in rfr.items()])
 N.update(rf134_p=f(rfr["R134a"]["p_evap_j"], 2), rf404_p=f(rfr["R404A"]["p_evap_j"], 2), rf507_p=f(rfr["R507A"]["p_evap_j"], 2),
